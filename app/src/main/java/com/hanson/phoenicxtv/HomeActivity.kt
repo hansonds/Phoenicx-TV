@@ -31,6 +31,7 @@ class HomeActivity : Activity() {
         val dm = resources.displayMetrics
         val widthDp = dm.widthPixels / dm.density - 66
         val columns = (widthDp / 170f).toInt().coerceIn(2, 6)
+        // (On phones the side margins are slimmer, which only makes the 2 columns wider.)
         list.layoutManager = GridLayoutManager(this, columns)
         list.adapter = GroupAdapter()
         findViewById<TextView>(R.id.about).text = getString(R.string.about, BuildConfig.VERSION_NAME)
@@ -42,6 +43,10 @@ class HomeActivity : Activity() {
 
         // Narrow screens (phones): icon-only round buttons so the title has room.
         if (widthDp < 560) {
+            // Phones: slimmer side margins.
+            val root = list.parent as View
+            val side = (18 * dm.density).toInt()
+            root.setPadding(side, root.paddingTop, side, root.paddingBottom)
             for (id in intArrayOf(R.id.refresh, R.id.change)) {
                 val b = findViewById<Button>(id)
                 b.contentDescription = b.text
