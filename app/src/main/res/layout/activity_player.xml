@@ -38,6 +38,28 @@
         android:textSize="18sp"
         android:visibility="gone" />
 
+    <!-- Subtitles / closed captions -->
+    <TextView
+        android:id="@+id/subtitles"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="40dp"
+        android:layout_marginLeft="48dp"
+        android:layout_marginRight="48dp"
+        android:background="#B3000000"
+        android:gravity="center"
+        android:lineSpacingExtra="2dp"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="6dp"
+        android:shadowColor="#FF000000"
+        android:shadowRadius="3"
+        android:textColor="#FFFFFFFF"
+        android:textSize="22sp"
+        android:visibility="gone" />
+
     <!-- Shown when a channel can't be played. -->
     <FrameLayout
         android:id="@+id/error"

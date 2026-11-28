@@ -1,6 +1,7 @@
 package com.hanson.phoenicxtv
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
@@ -18,6 +19,10 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Format
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
@@ -33,6 +38,7 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
 import okhttp3.OkHttpClient
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -55,6 +61,8 @@ class PlayerActivity : Activity() {
     private lateinit var errorMessage: TextView
     private lateinit var errorDetail: TextView
     private lateinit var retryButton: Button
+    private lateinit var subtitles: TextView
+    private var hintShown = false          // "audio & subtitles available" hint shown for this channel
     private val handler = Handler(Looper.getMainLooper())
 
     private var channels: List<Channel> = emptyList()
@@ -87,6 +95,7 @@ class PlayerActivity : Activity() {
         errorMessage = findViewById(R.id.error_message)
         errorDetail = findViewById(R.id.error_detail)
         retryButton = findViewById(R.id.error_retry)
+        subtitles = findViewById(R.id.subtitles)
 
         val group = intent.getStringExtra(ChannelsActivity.EXTRA_GROUP) ?: ""
         channels = Store.group(this, group)?.channels ?: emptyList()
@@ -97,7 +106,7 @@ class PlayerActivity : Activity() {
         findViewById<Button>(R.id.error_next).setOnClickListener { switchChannel(1) }
         findViewById<View>(R.id.error_close).setOnClickListener { finish() }
         // Tap on a phone: show the channel name.
-        frame.setOnClickListener { showInfo(channels[index].name) }
+        frame.setOnClickListener { onOk() }
 
         frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resizeSurface() }
         hideSystemBars()
@@ -142,6 +151,20 @@ class PlayerActivity : Activity() {
                 if (playbackState == Player.STATE_ENDED && current != null) scheduleReconnect()
             }
 
+            override fun onTracksChanged(tracks: Tracks) {
+                // Tell the viewer once per channel when it has a choice of audio or subtitles.
+                if (!hintShown && hasTrackChoices()) {
+                    hintShown = true
+                    showInfo(channels[index].name + "\n" + getString(R.string.tracks_hint), 5000)
+                }
+            }
+
+            override fun onCues(cueGroup: CueGroup) {
+                val text = cueGroup.cues.mapNotNull { it.text }.joinToString("\n")
+                subtitles.text = text
+                subtitles.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
+            }
+
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
@@ -176,6 +199,8 @@ class PlayerActivity : Activity() {
         setResult(RESULT_OK, Intent().putExtra(EXTRA_INDEX, index))
         hideError()
         showInfo(c.name)
+        hintShown = false
+        clearSubtitles()
         aspect = 0f
         hasPlayed = false
         reconnects = 0
@@ -402,6 +427,7 @@ class PlayerActivity : Activity() {
         current = null
         player?.stop()
         hideError()
+        clearSubtitles()
         progress.visibility = View.VISIBLE
         setResult(RESULT_OK, Intent().putExtra(EXTRA_INDEX, index))
         showInfo(channels[index].name)
@@ -410,11 +436,150 @@ class PlayerActivity : Activity() {
 
     // ---------------------------------------------------------------- ui helpers
 
-    private fun showInfo(text: String) {
+    private fun showInfo(text: String, durationMs: Long = 3000) {
         info.text = text
         info.visibility = View.VISIBLE
         handler.removeCallbacks(hideInfo)
-        handler.postDelayed(hideInfo, 3000)
+        handler.postDelayed(hideInfo, durationMs)
+    }
+
+    // ---------------------------------------------------------------- audio & subtitles
+
+    private class TrackOption(val label: String, val group: Tracks.Group, val index: Int, val selected: Boolean) {
+        val format: Format get() = group.getTrackFormat(index)
+    }
+
+    /** OK on the remote / tap on the phone: audio & subtitle menu if the channel has choices, else the channel name. */
+    private fun onOk() {
+        if (hasTrackChoices()) openTracksMenu() else showInfo(channels[index].name)
+    }
+
+    private fun hasTrackChoices() =
+        trackOptions(C.TRACK_TYPE_AUDIO).size > 1 || trackOptions(C.TRACK_TYPE_TEXT).isNotEmpty()
+
+    private fun trackOptions(type: Int): List<TrackOption> {
+        val p = player ?: return emptyList()
+        val out = ArrayList<TrackOption>()
+        for (g in p.currentTracks.groups) {
+            if (g.type != type) continue
+            for (i in 0 until g.length) {
+                if (!g.isTrackSupported(i)) continue
+                out.add(TrackOption(trackLabel(g.getTrackFormat(i), out.size + 1, type), g, i, g.isTrackSelected(i)))
+            }
+        }
+        // Same label twice (e.g. two "English" bitrates of one language) → number them so they can be told apart.
+        val counts = out.groupingBy { it.label }.eachCount()
+        val seen = HashMap<String, Int>()
+        return out.map { o ->
+            if ((counts[o.label] ?: 0) < 2) o
+            else {
+                val n = (seen[o.label] ?: 0) + 1
+                seen[o.label] = n
+                TrackOption(o.label + " (" + n + ")", o.group, o.index, o.selected)
+            }
+        }
+    }
+
+    private fun trackLabel(f: Format, n: Int, type: Int): String {
+        val parts = ArrayList<String>()
+        val lang = f.language
+        if (lang != null && lang != "und" && lang != C.LANGUAGE_UNDETERMINED) {
+            val name = Locale.forLanguageTag(lang).getDisplayLanguage(Locale.ENGLISH)
+            parts.add(if (name.isNullOrBlank()) lang else name)
+        }
+        f.label?.let { l -> if (l.isNotBlank() && parts.none { it.equals(l, ignoreCase = true) }) parts.add(l) }
+        if (type == C.TRACK_TYPE_AUDIO) {
+            when (f.channelCount) {
+                1 -> parts.add("Mono"); 2 -> parts.add("Stereo"); 6 -> parts.add("5.1"); 8 -> parts.add("7.1")
+            }
+        }
+        if (type == C.TRACK_TYPE_TEXT && (f.sampleMimeType == MimeTypes.APPLICATION_CEA608 ||
+                f.sampleMimeType == MimeTypes.APPLICATION_CEA708)) {
+            parts.add("CC")
+        }
+        if (parts.isEmpty()) {
+            return getString(if (type == C.TRACK_TYPE_AUDIO) R.string.tracks_audio_n else R.string.tracks_subtitle_n, n)
+        }
+        return parts.joinToString(" · ")
+    }
+
+    private fun subtitlesOn(): Boolean {
+        val p = player ?: return false
+        return !p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT) &&
+            trackOptions(C.TRACK_TYPE_TEXT).any { it.selected }
+    }
+
+    private fun openTracksMenu() {
+        val audio = trackOptions(C.TRACK_TYPE_AUDIO)
+        val text = trackOptions(C.TRACK_TYPE_TEXT)
+        val hasAudio = audio.size > 1
+        val hasText = text.isNotEmpty()
+        if (hasAudio && !hasText) { chooseAudio(audio); return }
+        if (hasText && !hasAudio) { chooseSubtitles(text); return }
+
+        val currentAudio = audio.firstOrNull { it.selected }?.label ?: "—"
+        val currentText = if (subtitlesOn()) text.firstOrNull { it.selected }?.label ?: "—" else getString(R.string.tracks_off)
+        val items = arrayOf(
+            getString(R.string.tracks_audio) + "  ·  " + currentAudio,
+            getString(R.string.tracks_subtitles) + "  ·  " + currentText
+        )
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(channels[index].name)
+            .setItems(items) { _, which ->
+                if (which == 0) chooseAudio(trackOptions(C.TRACK_TYPE_AUDIO))
+                else chooseSubtitles(trackOptions(C.TRACK_TYPE_TEXT))
+            }
+            .show()
+    }
+
+    private fun chooseAudio(options: List<TrackOption>) {
+        if (options.isEmpty()) return
+        val checked = options.indexOfFirst { it.selected }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(R.string.tracks_audio)
+            .setSingleChoiceItems(options.map { it.label }.toTypedArray(), checked) { d, which ->
+                val o = options[which]
+                val p = player
+                if (p != null) {
+                    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                        .setOverrideForType(TrackSelectionOverride(o.group.mediaTrackGroup, o.index))
+                        // Remember the language so the next channels pick it too.
+                        .setPreferredAudioLanguage(o.format.language)
+                        .build()
+                }
+                d.dismiss()
+            }
+            .show()
+    }
+
+    private fun chooseSubtitles(options: List<TrackOption>) {
+        val labels = arrayOf(getString(R.string.tracks_off)) + options.map { it.label }
+        val checked = if (subtitlesOn()) options.indexOfFirst { it.selected } + 1 else 0
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(R.string.tracks_subtitles)
+            .setSingleChoiceItems(labels, checked) { d, which ->
+                val p = player
+                if (p != null) {
+                    val b = p.trackSelectionParameters.buildUpon()
+                    if (which == 0) {
+                        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        clearSubtitles()
+                    } else {
+                        val o = options[which - 1]
+                        b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(TrackSelectionOverride(o.group.mediaTrackGroup, o.index))
+                            .setPreferredTextLanguage(o.format.language)
+                    }
+                    p.trackSelectionParameters = b.build()
+                }
+                d.dismiss()
+            }
+            .show()
+    }
+
+    private fun clearSubtitles() {
+        subtitles.text = ""
+        subtitles.visibility = View.GONE
     }
 
     private fun resizeSurface() {
@@ -439,7 +604,7 @@ class PlayerActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { switchChannel(1); return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> {
                 // On the error screen OK presses the focused button.
-                if (!errorShown) { showInfo(channels[index].name); return true }
+                if (!errorShown) { onOk(); return true }
             }
         }
         return super.onKeyDown(keyCode, event)

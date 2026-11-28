@@ -13,7 +13,10 @@ A very small IPTV player for **Fire TV**, **Android TV** and Android phones. No 
 3. Open a group to see its channels as a **grid of tiles with logos**.
 4. Click a channel and it **plays full screen**. Press **Back** to return to the list.
    While playing, **Up / Down** switches to the previous / next channel in the group.
-5. If a stream drops or freezes, the player **reconnects by itself**. If a channel can't be played,
+5. **Audio & subtitles:** when a channel has more than one audio language or has subtitles / closed captions,
+   a hint appears; press **OK** (or tap on a phone) to switch audio or turn subtitles on/off.
+   The chosen audio language is kept for the next channels.
+6. If a stream drops or freezes, the player **reconnects by itself**. If a channel can't be played,
    a clear screen says why, with **Retry** and **Next channel** buttons.
 
 The playlist is cached on the device, so the app opens instantly; use **Refresh** to re-download it and **Playlists** to switch, add or remove playlists (hold OK on one you added to remove it).

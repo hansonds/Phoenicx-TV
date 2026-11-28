@@ -61,4 +61,10 @@
     <string name="err_notfound_msg">Your internet provider can\'t find this channel\'s server. It may be offline or blocked on your network — try another network or a VPN.</string>
     <string name="err_refused_title">Channel server refused</string>
     <string name="err_refused_msg">The channel\'s server is up but refused the connection. It is probably offline right now.</string>
+    <string name="tracks_hint">Audio &amp; subtitles available — press OK (or tap) to change</string>
+    <string name="tracks_audio">Audio</string>
+    <string name="tracks_subtitles">Subtitles</string>
+    <string name="tracks_off">Off</string>
+    <string name="tracks_audio_n">Audio track %1$d</string>
+    <string name="tracks_subtitle_n">Subtitles %1$d</string>
 </resources>
