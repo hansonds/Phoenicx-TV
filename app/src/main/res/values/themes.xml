@@ -25,6 +25,8 @@
         <item name="android:paddingLeft">18dp</item>
         <item name="android:paddingRight">20dp</item>
         <item name="android:drawablePadding">8dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">0dp</item>
         <item name="android:background">@drawable/btn_pill</item>
         <item name="android:textColor">@color/item_text</item>
         <item name="android:textSize">15sp</item>

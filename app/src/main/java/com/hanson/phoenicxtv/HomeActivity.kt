@@ -2,6 +2,8 @@ package com.hanson.phoenicxtv
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -28,7 +30,7 @@ class HomeActivity : Activity() {
         // As many ~170 dp square tiles per row as fit (about 6 on a 1080p TV, 2 on a phone).
         val dm = resources.displayMetrics
         val widthDp = dm.widthPixels / dm.density - 66
-        val columns = (widthDp / 170f).toInt().coerceIn(2, 8)
+        val columns = (widthDp / 170f).toInt().coerceIn(2, 6)
         list.layoutManager = GridLayoutManager(this, columns)
         list.adapter = GroupAdapter()
         findViewById<TextView>(R.id.about).text = getString(R.string.about, BuildConfig.VERSION_NAME)
@@ -37,6 +39,18 @@ class HomeActivity : Activity() {
             startActivityForResult(Intent(this, PlaylistsActivity::class.java), REQ_PLAYLISTS)
         }
         findViewById<Button>(R.id.refresh).setOnClickListener { refresh() }
+
+        // Narrow screens (phones): icon-only round buttons so the title has room.
+        if (widthDp < 560) {
+            for (id in intArrayOf(R.id.refresh, R.id.change)) {
+                val b = findViewById<Button>(id)
+                b.contentDescription = b.text
+                b.text = ""
+                b.compoundDrawablePadding = 0
+                val pad = (13 * dm.density).toInt()
+                b.setPadding(pad, 0, pad - (1 * dm.density).toInt(), 0)
+            }
+        }
 
         show()
     }
@@ -102,12 +116,40 @@ class HomeActivity : Activity() {
 
         override fun onBindViewHolder(holder: Holder, position: Int) {
             val g = groups[position]
+            holder.itemView.background = tileBackground(g.name)
             holder.name.text = g.name
             holder.count.text = getString(R.string.home_channels_count, g.channels.size)
         }
     }
 
+    /** Each group gets its own calm colour (same colour every time); focused = Phoenicx flame gradient. */
+    private fun tileBackground(name: String): StateListDrawable {
+        val r = 16 * resources.displayMetrics.density
+        val (a, b) = PALETTE[(name.hashCode() and 0x7fffffff) % PALETTE.size]
+        val normal = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(a, b)).apply {
+            cornerRadius = r
+            setStroke((1 * resources.displayMetrics.density).toInt(), 0x1FFFFFFF)
+        }
+        val focused = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(0xFFFF6A1F.toInt(), 0xFFE5233F.toInt())).apply { cornerRadius = r }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(android.R.attr.state_pressed), focused)
+            addState(intArrayOf(), normal)
+        }
+    }
+
     companion object {
+        private val PALETTE = arrayOf(
+            0xFF3B4296.toInt() to 0xFF22265A.toInt(),   // indigo
+            0xFF12706B.toInt() to 0xFF0A3D3B.toInt(),   // teal
+            0xFF6B3D96.toInt() to 0xFF392057.toInt(),   // purple
+            0xFF95324A.toInt() to 0xFF501A28.toInt(),   // crimson
+            0xFF2E62A3.toInt() to 0xFF17345C.toInt(),   // blue
+            0xFF2F7D4D.toInt() to 0xFF17432A.toInt(),   // green
+            0xFF8F5E20.toInt() to 0xFF4A3010.toInt(),   // amber
+            0xFF8E3078.toInt() to 0xFF4A1940.toInt()    // magenta
+        )
         private const val REQ_PLAYLISTS = 1
     }
 }

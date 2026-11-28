@@ -1,51 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Square group tile: Phoenicx flame on a dark tile, group name, channel count. -->
-<com.hanson.phoenicxtv.SquareLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Group tile: coloured card (colour set in code per group), big name, channel count. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_margin="7dp"
+    android:minHeight="116dp"
     android:orientation="vertical"
-    android:gravity="center"
-    android:padding="12dp"
-    android:background="@drawable/item_bg"
+    android:gravity="center_vertical"
+    android:paddingLeft="18dp"
+    android:paddingRight="14dp"
+    android:paddingTop="14dp"
+    android:paddingBottom="14dp"
     android:stateListAnimator="@animator/focus_lift_tile"
     android:focusable="true"
     android:clickable="true">
-
-    <FrameLayout
-        android:layout_width="64dp"
-        android:layout_height="64dp"
-        android:background="@drawable/logo_tile">
-
-        <ImageView
-            android:layout_width="30dp"
-            android:layout_height="42dp"
-            android:layout_gravity="center"
-            android:src="@drawable/ic_logo_mark"
-            android:importantForAccessibility="no" />
-    </FrameLayout>
 
     <TextView
         android:id="@+id/name"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
-        android:duplicateParentState="true"
         android:fontFamily="sans-serif-medium"
-        android:gravity="center"
         android:maxLines="2"
         android:ellipsize="end"
-        android:textColor="@color/item_text"
-        android:textSize="16sp" />
+        android:lineSpacingExtra="1dp"
+        android:shadowColor="#66000000"
+        android:shadowDy="1"
+        android:shadowRadius="3"
+        android:textColor="#FFFFFFFF"
+        android:textSize="19sp" />
 
     <TextView
         android:id="@+id/count"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:duplicateParentState="true"
-        android:gravity="center"
+        android:layout_marginTop="6dp"
         android:singleLine="true"
-        android:textColor="@color/item_text_dim"
+        android:textColor="#D9FFFFFF"
         android:textSize="13sp" />
-</com.hanson.phoenicxtv.SquareLayout>
+</LinearLayout>

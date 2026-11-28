@@ -39,6 +39,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:fontFamily="sans-serif-black"
+                    android:singleLine="true"
                     android:text="Phoenicx"
                     android:textColor="@color/text"
                     android:textSize="26sp" />
@@ -50,6 +51,7 @@
                     android:layout_marginBottom="3dp"
                     android:fontFamily="sans-serif-medium"
                     android:letterSpacing="0.3"
+                    android:singleLine="true"
                     android:text="IPTV"
                     android:textColor="@color/flame_orange"
                     android:textSize="16sp" />
@@ -113,10 +115,10 @@
         android:layout_marginRight="-7dp"
         android:paddingLeft="0dp"
         android:paddingRight="0dp"
-        android:paddingTop="6dp"
-        android:paddingBottom="24dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="10dp"
         android:clipChildren="false"
-        android:clipToPadding="false"
+        android:clipToPadding="true"
         android:descendantFocusability="afterDescendants" />
 
     <TextView
