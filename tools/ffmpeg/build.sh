@@ -29,12 +29,31 @@ mkdir -p "$WORK"
 (cd "$WORK/media" && git apply --whitespace=nowarn "$ROOT/tools/ffmpeg/media3-ffmpeg-video.patch")
 # The patch targets a newer Media3: MimeTypes.VIDEO_PRORES doesn't exist in $MEDIA3_VER (and isn't needed here).
 sed -i '/case MimeTypes.VIDEO_PRORES:/,+1d' "$WORK/media/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegLibrary.java"
-# libyuv is a shared library built against libc++_shared: build the JNI library the same way so the
-# AAR also carries libc++_shared.so.
-cat >> "$WORK/media/libraries/decoder_ffmpeg/build.gradle.kts" <<'GRADLE'
-
-android.defaultConfig.externalNativeBuild.cmake.arguments += listOf("-DANDROID_STL=c++_shared")
-GRADLE
+# Size: link FFmpeg and libyuv STATICALLY into the single libffmpegJNI.so (only the code actually used is kept,
+# and no separate libc++_shared.so / libyuv.so / libav*.so files are needed).
+python3 - "$WORK/media/libraries/decoder_ffmpeg/src/main/jni" <<'PY'
+import sys, re, pathlib
+jni = pathlib.Path(sys.argv[1])
+b = jni / "build_ffmpeg.sh"; s = b.read_text()
+s = s.replace("--disable-static\n    --enable-shared", "--enable-static\n    --disable-shared")
+s = s.replace("--enable-avformat", "--disable-avformat")   # the decoder doesn't use libavformat
+s = s.replace("--disable-everything", "--disable-everything\n    --enable-pic")
+assert "--enable-static" in s and "--disable-shared" in s, "build_ffmpeg.sh: static switch not applied"
+b.write_text(s)
+c = jni / "CMakeLists.txt"; s = c.read_text()
+s = s.replace("set(ffmpeg_lib_filename lib${ffmpeg_lib}.so)", "set(ffmpeg_lib_filename lib${ffmpeg_lib}.a)")
+# libyuv: link every static archive the libyuv build produced
+s = re.sub(r"foreach\(yuv_lib yuv\).*?endforeach\(\)",
+           'file(GLOB yuv_static_libs "${yuv_binaries}/*.a")', s, flags=re.S)
+s = s.replace("SHARED\n            IMPORTED", "STATIC\n            IMPORTED")
+# static link order: users first, avutil last; group the archives so cross references resolve
+s = s.replace("PRIVATE swresample\n                      PRIVATE avcodec\n                      PRIVATE avutil\n                      PRIVATE swscale\n                      PRIVATE yuv",
+              "PRIVATE -Wl,--start-group\n                      PRIVATE swresample\n                      PRIVATE avcodec\n                      PRIVATE swscale\n                      PRIVATE ${yuv_static_libs}\n                      PRIVATE avutil\n                      PRIVATE -Wl,--end-group\n                      PRIVATE m")
+assert "${yuv_static_libs}" in s and "lib${ffmpeg_lib}.a" in s and "--start-group" in s, "CMakeLists.txt: static edits not applied"
+s += "\n# Drop unused code and symbols from the final library.\ntarget_link_options(ffmpegJNI PRIVATE \"-Wl,--gc-sections\" \"-Wl,--exclude-libs,ALL\")\n"
+c.write_text(s)
+print("static build configured")
+PY
 
 MOD="$WORK/media/libraries/decoder_ffmpeg/src/main"
 if grep -nE -- '--enable-(gpl|nonfree)' "$MOD/jni/build_ffmpeg.sh"; then
@@ -48,7 +67,20 @@ for cfg in "$WORK"/ffmpeg/config.h "$MOD"/jni/ffmpeg/android-libs/*/config.h; do
   [[ -f "$cfg" ]] || continue
   if grep -q '#define CONFIG_GPL 1' "$cfg"; then echo "FFmpeg was configured as GPL ($cfg): stopping"; exit 1; fi
 done
-(cd "$MOD/jni" && bash ./build_yuv.sh "$MOD" "$NDK" "$MIN_API")
+# libyuv as static archives (position independent, static C++ runtime).
+for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+  bdir="$WORK/libyuv-build/$abi"; rm -rf "$bdir"; mkdir -p "$bdir"
+  cmake -S "$WORK/libyuv" -B "$bdir" -G "Unix Makefiles" \
+    -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI=$abi -DANDROID_PLATFORM=$MIN_API -DANDROID_STL=c++_static \
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DCMAKE_C_FLAGS="-ffunction-sections -fdata-sections" -DCMAKE_CXX_FLAGS="-ffunction-sections -fdata-sections" >/dev/null
+  cmake --build "$bdir" --target yuv -j"$(nproc)" >/dev/null
+  mkdir -p "$MOD/jni/libyuv/android-libs/$abi"
+  rm -f "$MOD/jni/libyuv/android-libs/$abi"/*.a
+  find "$bdir" -name '*.a' -exec cp {} "$MOD/jni/libyuv/android-libs/$abi/" \;
+  echo "libyuv $abi: $(ls "$MOD/jni/libyuv/android-libs/$abi")"
+done
 
 (cd "$WORK/media" && ./gradlew --no-daemon :lib-decoder-ffmpeg:assembleRelease)
 AAR="$(find "$WORK/media" -path '*outputs/aar/*' -name '*ffmpeg*release*.aar' | head -1)"
@@ -57,6 +89,9 @@ echo "AAR contents:"; unzip -l "$AAR" | grep -E "jni/|classes.jar"
 for abi in armeabi-v7a arm64-v8a; do
   unzip -l "$AAR" | grep -q "jni/$abi/libffmpegJNI.so" || { echo "libffmpegJNI.so missing for $abi"; exit 1; }
 done
+if unzip -l "$AAR" | grep -qE "jni/.*/lib(c\+\+_shared|yuv|avcodec|avutil)\.so"; then
+  echo "Expected a single static libffmpegJNI.so per ABI"; exit 1
+fi
 
 mkdir -p "$ROOT/app/libs"
 cp "$AAR" "$ROOT/app/libs/media3-decoder-ffmpeg-lgpl.aar"

@@ -59,6 +59,10 @@ android {
     }
 
     packaging {
+        // Store the native (FFmpeg) libraries compressed: much smaller download; Android unpacks them on install.
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += listOf(
                 "META-INF/*.version",
