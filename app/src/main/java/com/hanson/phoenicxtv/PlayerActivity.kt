@@ -732,9 +732,9 @@ class PlayerActivity : Activity() {
 }
 
 /**
- * The bundled FFmpeg library also contains an experimental video decoder, but it was built without any video
- * formats. If the player picked it, the channel froze with no picture and no sound. Keep FFmpeg for audio only;
- * video always goes to the device's own decoders.
+ * Video: the device's own (hardware) decoders first. When the device can't decode a format — typically
+ * MPEG-2 from satellite feeds — the bundled FFmpeg software decoder (MPEG-1/2 only) takes over.
+ * Audio: device decoders first, then FFmpeg (AC-3, E-AC-3, DTS, MP2…).
  */
 @UnstableApi
 private class AudioOnlyFfmpegRenderersFactory(ctx: android.content.Context) : DefaultRenderersFactory(ctx) {
@@ -752,6 +752,16 @@ private class AudioOnlyFfmpegRenderersFactory(ctx: android.content.Context) : De
             context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
             eventHandler, eventListener, allowedVideoJoiningTimeMs, out
         )
+        // Put exactly one FFmpeg video renderer at the very end, behind the hardware decoders.
         out.removeAll { it.javaClass.name.contains("FfmpegVideoRenderer") }
+        try {
+            out.add(
+                androidx.media3.decoder.ffmpeg.ExperimentalFfmpegVideoRenderer(
+                    allowedVideoJoiningTimeMs, eventHandler, eventListener, 50
+                )
+            )
+        } catch (e: Throwable) {
+            // Native library missing on this device: hardware decoders only.
+        }
     }
 }

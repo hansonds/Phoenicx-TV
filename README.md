@@ -36,13 +36,13 @@ https://github.com/hansonds/Phoenicx-TV/releases/latest/download/PhoenicxTV.apk
 
 ## Why it is small
 
-Phoenicx IPTV uses the Android framework UI (no Compose, no Material library), Google's ExoPlayer (Media3) with OkHttp for playback, and a 100-line logo loader. There is no VLC. The only native code is a small **FFmpeg audio decoder** (LGPL build, ARM only) that handles AC-3, E-AC-3, DTS and similar audio when the device has no hardware decoder for it.
+Phoenicx IPTV uses the Android framework UI (no Compose, no Material library), Google's ExoPlayer (Media3) with OkHttp for playback, and a 100-line logo loader. There is no VLC. The only native code is a small **FFmpeg** decoder (LGPL build, ARM only): it plays audio the device can't (AC-3, E-AC-3, DTS, MP2…) and decodes **MPEG-1/MPEG-2 video** in software when the device has no decoder for it — so satellite channels (e.g. DD Free Dish feeds) show a picture on every device. Hardware decoders are always tried first.
 
 ## Build
 
 The APK is built by GitHub Actions on every push to `main` and published to Releases, signed with the keystore in `signing/`.
 
-The FFmpeg decoder (`app/libs/media3-decoder-ffmpeg-lgpl.aar`) is the Media3 FFmpeg extension built without GPL components; FFmpeg is licensed under the LGPL 2.1+ and the exact FFmpeg commit is recorded next to the `.aar`. It is the LGPL build made by the [Ultra TV](https://github.com/vantaflow/ultra-tv) project (`android-native/tools/ffmpeg-lgpl/build.sh`).
+The FFmpeg decoder (`app/libs/media3-decoder-ffmpeg-lgpl.aar`) is built by the **Build FFmpeg decoder** workflow (`tools/ffmpeg/build.sh`): Media3 1.11.1's FFmpeg extension plus the video decoder from [androidx/media pull request #1591](https://github.com/androidx/media/pull/1591) (Apache-2.0), FFmpeg 6.0 built without GPL/nonfree components (LGPL 2.1+), and libyuv (BSD). The exact FFmpeg and libyuv commits and the list of decoders are recorded next to the `.aar`.
 
 Phoenicx IPTV provides **no content**. Only use playlists you are entitled to use.
 
