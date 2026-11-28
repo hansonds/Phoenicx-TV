@@ -1,1 +1,4 @@
-573f2b81ebd97da81def2ba762e81b0328547004
+Media3 1.11.1 + androidx/media PR #1591 (FFmpeg video decoder)
+FFmpeg release/6.0 @ 573f2b81ebd97da81def2ba762e81b0328547004 (LGPL, no GPL/nonfree)
+libyuv @ a149f27525784c9f820a2ff0a536a72cec24e73c (BSD)
+Decoders: flac alac pcm_mulaw pcm_alaw mp3 mp2 aac ac3 eac3 dca mlp truehd opus vorbis mpeg2video mpeg1video
