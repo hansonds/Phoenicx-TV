@@ -33,6 +33,9 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
+import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -274,11 +277,27 @@ class PlayerActivity : Activity() {
 
         try {
             val item = MediaItem.Builder().setUri(a.url).setMimeType(a.mimeType).build()
-            val factory = DefaultMediaSourceFactory(http, extractors)
-                // Before a channel has played, fail fast so the next way of opening it is tried quickly;
-                // once it has played, retry a few times to ride out a network blip.
-                .setLoadErrorHandlingPolicy(QuickRetryPolicy(if (hasPlayed) 3 else 1))
-            p.setMediaSource(factory.createMediaSource(item))
+            // Before a channel has played, fail fast so the next way of opening it is tried quickly;
+            // once it has played, retry a few times to ride out a network blip.
+            val retry = QuickRetryPolicy(if (hasPlayed) 3 else 1)
+            val type = Util.inferContentTypeForUriAndMimeType(android.net.Uri.parse(a.url), a.mimeType)
+            val source = if (type == C.CONTENT_TYPE_HLS) {
+                HlsMediaSource.Factory(http)
+                    // Read the first piece of the stream to find its tracks instead of trusting the playlist's
+                    // CODECS list: many free channels list only the video codec, which otherwise means NO SOUND.
+                    .setAllowChunklessPreparation(false)
+                    // Same lenient MPEG-TS reading as plain streams; also show closed captions the playlist forgot.
+                    .setExtractorFactory(
+                        DefaultHlsExtractorFactory(DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS, true)
+                    )
+                    .setLoadErrorHandlingPolicy(retry)
+                    .createMediaSource(item)
+            } else {
+                DefaultMediaSourceFactory(http, extractors)
+                    .setLoadErrorHandlingPolicy(retry)
+                    .createMediaSource(item)
+            }
+            p.setMediaSource(source)
             p.prepare()
             p.playWhenReady = true
         } catch (e: Exception) {
