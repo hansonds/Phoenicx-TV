@@ -46,4 +46,4 @@ The FFmpeg decoder (`app/libs/media3-decoder-ffmpeg-lgpl.aar`) is the Media3 FFm
 
 Phoenicx IPTV provides **no content**. Only use playlists you are entitled to use.
 
-MIT licence · [phoenicx.org](https://phoenicx.org)
+Made with ❤️ by Hanson · MIT licence · [phoenicx.org](https://phoenicx.org)

@@ -122,10 +122,21 @@
         android:descendantFocusability="afterDescendants" />
 
     <TextView
-        android:id="@+id/about"
+        android:id="@+id/made_by"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
+        android:gravity="center"
+        android:fontFamily="sans-serif-medium"
+        android:text="@string/made_by"
+        android:textColor="#CCF4F5FA"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/about"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
         android:gravity="center"
         android:textColor="#669298B3"
         android:textSize="12sp" />
