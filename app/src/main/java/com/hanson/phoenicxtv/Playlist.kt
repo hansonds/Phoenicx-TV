@@ -81,6 +81,9 @@ object Playlist {
                 val attrs = if (comma >= 0) line.substring(0, comma) else line
                 logo = attr(attrs, "tvg-logo")
                 group = attr(attrs, "group-title")?.takeIf { it.isNotBlank() } ?: "Other"
+                // Headers some servers require, written as attributes on the #EXTINF line.
+                ua = attr(attrs, "http-user-agent")?.takeIf { it.isNotBlank() }
+                ref = (attr(attrs, "http-referrer") ?: attr(attrs, "http-referer"))?.takeIf { it.isNotBlank() }
                 if (name.isEmpty()) name = attr(attrs, "tvg-name") ?: "Channel"
             } else if (line.startsWith("#EXTGRP:", ignoreCase = true)) {
                 group = line.substring(8).trim().ifEmpty { "Other" }
@@ -92,7 +95,7 @@ object Playlist {
                     val key = opt.substring(0, eq).trim().lowercase()
                     val value = opt.substring(eq + 1).trim()
                     if (key == "http-user-agent") ua = value
-                    if (key == "http-referrer") ref = value
+                    if (key == "http-referrer" || key == "http-referer") ref = value
                 }
             } else if (!line.startsWith("#")) {
                 if (name != null) {

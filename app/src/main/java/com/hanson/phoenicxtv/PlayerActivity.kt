@@ -126,7 +126,7 @@ class PlayerActivity : Activity() {
         super.onStart()
         if (channels.isEmpty()) return
         // Hardware decoders first; the bundled FFmpeg decoder steps in for audio the device cannot play.
-        val renderers = DefaultRenderersFactory(this)
+        val renderers = AudioOnlyFfmpegRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             // If the device's first video/audio decoder fails to start, try the next one it has.
             .setEnableDecoderFallback(true)
@@ -171,6 +171,14 @@ class PlayerActivity : Activity() {
             }
 
             override fun onTracksChanged(tracks: Tracks) {
+                // Video the device can't decode (e.g. MPEG-2 from satellite feeds): say so instead of a black screen.
+                val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+                if (video.isNotEmpty() && video.none { g -> (0 until g.length).any { g.isTrackSupported(it) } }) {
+                    val mime = video.first().getTrackFormat(0).sampleMimeType
+                    hintShown = true
+                    showInfo(channels[index].name + "\n" + getString(R.string.no_video, codecName(mime)), 12000)
+                    return
+                }
                 // Tell the viewer once per channel when it has a choice of audio or subtitles.
                 if (!hintShown && hasTrackChoices()) {
                     hintShown = true
@@ -619,6 +627,17 @@ class PlayerActivity : Activity() {
             .show()
     }
 
+    private fun codecName(mime: String?): String = when (mime) {
+        MimeTypes.VIDEO_MPEG2 -> "MPEG-2"
+        MimeTypes.VIDEO_MPEG -> "MPEG-1"
+        MimeTypes.VIDEO_H264 -> "H.264"
+        MimeTypes.VIDEO_H265 -> "HEVC (H.265)"
+        MimeTypes.VIDEO_VP9 -> "VP9"
+        MimeTypes.VIDEO_AV1 -> "AV1"
+        null -> "this"
+        else -> mime.substringAfter('/').uppercase()
+    }
+
     private fun clearSubtitles() {
         subtitles.text = ""
         subtitles.visibility = View.GONE
@@ -709,5 +728,30 @@ class PlayerActivity : Activity() {
                 .readTimeout(25, TimeUnit.SECONDS)
                 .build()
         }
+    }
+}
+
+/**
+ * The bundled FFmpeg library also contains an experimental video decoder, but it was built without any video
+ * formats. If the player picked it, the channel froze with no picture and no sound. Keep FFmpeg for audio only;
+ * video always goes to the device's own decoders.
+ */
+@UnstableApi
+private class AudioOnlyFfmpegRenderersFactory(ctx: android.content.Context) : DefaultRenderersFactory(ctx) {
+    override fun buildVideoRenderers(
+        context: android.content.Context,
+        extensionRendererMode: Int,
+        mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+        enableDecoderFallback: Boolean,
+        eventHandler: android.os.Handler,
+        eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long,
+        out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+    ) {
+        super.buildVideoRenderers(
+            context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
+            eventHandler, eventListener, allowedVideoJoiningTimeMs, out
+        )
+        out.removeAll { it.javaClass.name.contains("FfmpegVideoRenderer") }
     }
 }
