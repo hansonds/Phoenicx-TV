@@ -27,6 +27,8 @@ mkdir -p "$WORK"
 
 # Video decoder (androidx/media PR #1591) on top of Media3 $MEDIA3_VER.
 (cd "$WORK/media" && git apply --whitespace=nowarn "$ROOT/tools/ffmpeg/media3-ffmpeg-video.patch")
+# The patch targets a newer Media3: MimeTypes.VIDEO_PRORES doesn't exist in $MEDIA3_VER (and isn't needed here).
+sed -i '/case MimeTypes.VIDEO_PRORES:/,+1d' "$WORK/media/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegLibrary.java"
 # libyuv is a shared library built against libc++_shared: build the JNI library the same way so the
 # AAR also carries libc++_shared.so.
 cat >> "$WORK/media/libraries/decoder_ffmpeg/build.gradle.kts" <<'GRADLE'
