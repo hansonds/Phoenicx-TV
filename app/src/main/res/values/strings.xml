@@ -16,6 +16,8 @@
     <string name="setup_error_none">No channels found in this playlist.</string>
 
     <string name="home_change">Change playlist</string>
+    <string name="home_groups">Groups</string>
+    <string name="home_groups_count">Groups · %1$d</string>
     <string name="home_refresh">Refresh</string>
     <string name="home_empty">No groups found.</string>
     <string name="home_channels_count">%1$d channels</string>

@@ -51,9 +51,11 @@ class HomeActivity : Activity() {
     }
 
     private fun show() {
-        titleView.text = Store.source(this)?.name?.ifEmpty { getString(R.string.app_name) } ?: getString(R.string.app_name)
+        titleView.text = Store.source(this)?.name?.ifEmpty { null } ?: getString(R.string.setup_title)
         groups = Store.groups(this)
         list.adapter?.notifyDataSetChanged()
+        findViewById<TextView>(R.id.section).text =
+            if (groups.isEmpty()) getString(R.string.home_groups) else getString(R.string.home_groups_count, groups.size)
         if (groups.isEmpty()) {
             if (Store.cached(this) == null) {
                 refresh()

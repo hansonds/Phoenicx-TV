@@ -7,6 +7,7 @@
     android:gravity="center_horizontal"
     android:padding="10dp"
     android:background="@drawable/item_bg"
+    android:stateListAnimator="@animator/focus_lift_tile"
     android:focusable="true"
     android:clickable="true">
 
@@ -20,6 +21,8 @@
 
     <TextView
         android:id="@+id/name"
+        android:duplicateParentState="true"
+        android:fontFamily="sans-serif-medium"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"

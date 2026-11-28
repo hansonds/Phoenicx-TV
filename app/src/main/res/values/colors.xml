@@ -1,10 +1,18 @@
 <resources>
-    <color name="bg">#FF0F1115</color>
-    <color name="bg_card">#FF1B1F27</color>
-    <color name="bg_focus">#FFE8732A</color>
-    <color name="accent">#FFE8732A</color>
-    <color name="text">#FFF2F2F2</color>
-    <color name="text_dim">#FF9AA0AA</color>
-    <color name="text_on_focus">#FF101010</color>
-    <color name="overlay">#99000000</color>
+    <!-- Phoenicx IPTV brand: deep navy + flame gradient (same as the logo). -->
+    <color name="bg">#FF0D1020</color>
+    <color name="bg_top">#FF1B1F3B</color>
+    <color name="bg_bottom">#FF0A0C18</color>
+    <color name="bg_card">#FF1C2140</color>
+    <color name="card_stroke">#FF2B3157</color>
+    <color name="tile_dark">#FF12152A</color>
+    <color name="bg_focus">#FFFF6A1F</color>
+    <color name="accent">#FFFF6A1F</color>
+    <color name="flame_red">#FFE5233F</color>
+    <color name="flame_orange">#FFFF6A1F</color>
+    <color name="flame_yellow">#FFFFC23D</color>
+    <color name="text">#FFF4F5FA</color>
+    <color name="text_dim">#FF9298B3</color>
+    <color name="text_on_focus">#FFFFFFFF</color>
+    <color name="overlay">#B30A0C18</color>
 </resources>

@@ -3,38 +3,96 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="24dp">
+    android:clipChildren="false"
+    android:paddingLeft="40dp"
+    android:paddingRight="40dp"
+    android:paddingTop="28dp"
+    android:paddingBottom="16dp">
 
+    <!-- Header: logo + brand, playlist name, actions -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
-        <TextView
-            android:id="@+id/title"
+        <ImageView
+            android:layout_width="34dp"
+            android:layout_height="46dp"
+            android:src="@drawable/ic_logo_mark"
+            android:importantForAccessibility="no" />
+
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:textColor="@color/text"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:singleLine="true"
-            android:ellipsize="end"
-            android:text="@string/app_name" />
+            android:layout_marginLeft="14dp"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="bottom">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="sans-serif-black"
+                    android:text="Phoenicx"
+                    android:textColor="@color/text"
+                    android:textSize="26sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginLeft="8dp"
+                    android:layout_marginBottom="3dp"
+                    android:fontFamily="sans-serif-medium"
+                    android:letterSpacing="0.3"
+                    android:text="IPTV"
+                    android:textColor="@color/flame_orange"
+                    android:textSize="16sp" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="@color/text_dim"
+                android:textSize="14sp" />
+        </LinearLayout>
 
         <Button
             android:id="@+id/refresh"
             style="@style/ListButton"
-            android:layout_marginLeft="8dp"
+            android:drawableLeft="@drawable/ic_refresh"
             android:text="@string/home_refresh" />
 
         <Button
             android:id="@+id/change"
             style="@style/ListButton"
-            android:layout_marginLeft="8dp"
+            android:layout_marginLeft="12dp"
+            android:drawableLeft="@drawable/ic_playlist"
             android:text="@string/home_change" />
     </LinearLayout>
+
+    <!-- Section label -->
+    <TextView
+        android:id="@+id/section"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="26dp"
+        android:layout_marginLeft="4dp"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.15"
+        android:text="@string/home_groups"
+        android:textAllCaps="true"
+        android:textColor="@color/text_dim"
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/status"
@@ -50,17 +108,23 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="16dp"
-        android:clipToPadding="false"
+        android:layout_marginTop="8dp"
+        android:layout_marginLeft="-8dp"
+        android:layout_marginRight="-8dp"
+        android:paddingLeft="8dp"
+        android:paddingRight="8dp"
+        android:paddingTop="6dp"
         android:paddingBottom="24dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
         android:descendantFocusability="afterDescendants" />
 
     <TextView
         android:id="@+id/about"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:gravity="center"
-        android:textColor="@color/text_dim"
+        android:textColor="#669298B3"
         android:textSize="12sp" />
 </LinearLayout>
