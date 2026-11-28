@@ -168,6 +168,8 @@ object Playlist {
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("User-Agent", UA)
             conn.setRequestProperty("Accept", "*/*")
+            conn.setRequestProperty("Cache-Control", "no-cache")
+            conn.useCaches = false
             val code = conn.responseCode
             if (code in 300..399 && redirects < 6) {
                 val loc = conn.getHeaderField("Location") ?: throw Exception("HTTP $code")

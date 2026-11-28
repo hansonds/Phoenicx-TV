@@ -20,6 +20,7 @@ class HomeActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var titleView: TextView
     private var groups: List<Group> = emptyList()
+    private var lastAutoRefresh = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,11 +59,49 @@ class HomeActivity : Activity() {
         }
 
         show()
+        autoRefresh()
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        // Back in the app after a while (e.g. TV left on another app): check the playlist again.
+        if (android.os.SystemClock.elapsedRealtime() - lastAutoRefresh > 30 * 60 * 1000L) autoRefresh()
+    }
+
+    /**
+     * Shows the saved copy straight away, then quietly downloads the playlist again in the background.
+     * If it changed (channels added, removed or moved), the groups update in place.
+     */
+    private fun autoRefresh() {
+        if (Store.cached(this) == null) return   // first load is already being downloaded by show()
+        lastAutoRefresh = android.os.SystemClock.elapsedRealtime()
+        val source = Store.active(this)
+        val before = Store.cached(this)?.size ?: 0
+        val beforeGroups = groups.map { it.name to it.channels.size }
+        Store.refresh(this, source,
+            onDone = { fresh ->
+                if (Store.active(this).id != source.id) return@refresh
+                val after = Playlist.groupsOf(fresh).map { it.name to it.channels.size }
+                if (after != beforeGroups || fresh.size != before) showKeepingFocus()
+            },
+            onError = { /* offline or server busy: keep showing the saved copy */ })
+    }
+
+    private fun showKeepingFocus() {
+        val focused = list.focusedChild?.let { list.getChildAdapterPosition(it) } ?: RecyclerView.NO_POSITION
+        groups = Store.groups(this)
+        list.adapter?.notifyDataSetChanged()
+        findViewById<TextView>(R.id.section).text = getString(R.string.home_groups_count, groups.size)
+        status.visibility = View.GONE
+        if (focused != RecyclerView.NO_POSITION && groups.isNotEmpty()) {
+            val pos = focused.coerceAtMost(groups.size - 1)
+            list.post { list.findViewHolderForAdapterPosition(pos)?.itemView?.requestFocus() }
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_PLAYLISTS && resultCode == RESULT_OK) show()
+        if (requestCode == REQ_PLAYLISTS && resultCode == RESULT_OK) { show(); autoRefresh() }
     }
 
     private fun show() {
