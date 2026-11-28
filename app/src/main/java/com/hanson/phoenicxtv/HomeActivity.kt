@@ -8,10 +8,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.TextView
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
-/** Home: the groups of the saved playlist. */
+/** Home: the groups of the active playlist, as a grid of tiles. */
 class HomeActivity : Activity() {
 
     private lateinit var list: RecyclerView
@@ -25,33 +25,29 @@ class HomeActivity : Activity() {
         list = findViewById(R.id.list)
         status = findViewById(R.id.status)
         titleView = findViewById(R.id.title)
-        list.layoutManager = LinearLayoutManager(this)
+        // As many ~170 dp square tiles per row as fit (about 6 on a 1080p TV, 2 on a phone).
+        val dm = resources.displayMetrics
+        val widthDp = dm.widthPixels / dm.density - 66
+        val columns = (widthDp / 170f).toInt().coerceIn(2, 8)
+        list.layoutManager = GridLayoutManager(this, columns)
         list.adapter = GroupAdapter()
         findViewById<TextView>(R.id.about).text = getString(R.string.about, BuildConfig.VERSION_NAME)
 
-        findViewById<Button>(R.id.change).setOnClickListener { openSetup() }
+        findViewById<Button>(R.id.change).setOnClickListener {
+            startActivityForResult(Intent(this, PlaylistsActivity::class.java), REQ_PLAYLISTS)
+        }
         findViewById<Button>(R.id.refresh).setOnClickListener { refresh() }
 
-        if (Store.source(this) == null) {
-            openSetup()
-        } else {
-            show()
-        }
+        show()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_SETUP) {
-            if (Store.source(this) == null) finish() else show()
-        }
-    }
-
-    private fun openSetup() {
-        startActivityForResult(Intent(this, SetupActivity::class.java), REQ_SETUP)
+        if (requestCode == REQ_PLAYLISTS && resultCode == RESULT_OK) show()
     }
 
     private fun show() {
-        titleView.text = Store.source(this)?.name?.ifEmpty { null } ?: getString(R.string.setup_title)
+        titleView.text = Store.active(this).name
         groups = Store.groups(this)
         list.adapter?.notifyDataSetChanged()
         findViewById<TextView>(R.id.section).text =
@@ -59,6 +55,7 @@ class HomeActivity : Activity() {
         if (groups.isEmpty()) {
             if (Store.cached(this) == null) {
                 refresh()
+                return
             } else {
                 status.text = getString(R.string.home_empty)
                 status.visibility = View.VISIBLE
@@ -70,11 +67,11 @@ class HomeActivity : Activity() {
     }
 
     private fun refresh() {
-        val source = Store.source(this) ?: return
+        val source = Store.active(this)
         status.text = getString(R.string.home_refreshing)
         status.visibility = View.VISIBLE
         Store.refresh(this, source,
-            onDone = { show() },
+            onDone = { if (Store.active(this).id == source.id) show() },
             onError = { msg ->
                 status.text = getString(R.string.setup_error_load, msg)
                 status.visibility = View.VISIBLE
@@ -111,6 +108,6 @@ class HomeActivity : Activity() {
     }
 
     companion object {
-        private const val REQ_SETUP = 1
+        private const val REQ_PLAYLISTS = 1
     }
 }

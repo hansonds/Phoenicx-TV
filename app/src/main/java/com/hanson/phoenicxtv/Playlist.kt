@@ -15,31 +15,27 @@ class Channel(
 
 class Group(val name: String, val channels: List<Channel>)
 
-/** The saved playlist source: either a plain M3U link or Xtream Codes credentials. */
+/** A saved playlist: either a plain M3U link or Xtream Codes credentials. */
 class Source(
+    val id: String,
     val type: String,          // "m3u" or "xtream"
     val name: String,
     val url: String,           // M3U link (m3u) or server base URL (xtream)
     val user: String,
     val pass: String
 ) {
-    fun toJson(): String = JSONObject()
-        .put("type", type).put("name", name).put("url", url)
-        .put("user", user).put("pass", pass).toString()
+    val builtIn: Boolean get() = id == Store.DEFAULT_ID
+
+    fun toJsonObject(): JSONObject = JSONObject()
+        .put("id", id).put("type", type).put("name", name).put("url", url)
+        .put("user", user).put("pass", pass)
 
     companion object {
-        fun fromJson(text: String?): Source? {
-            if (text.isNullOrBlank()) return null
-            return try {
-                val o = JSONObject(text)
-                Source(
-                    o.optString("type", "m3u"), o.optString("name"), o.optString("url"),
-                    o.optString("user"), o.optString("pass")
-                )
-            } catch (e: Exception) {
-                null
-            }
-        }
+        fun fromJsonObject(o: JSONObject): Source = Source(
+            o.optString("id").ifEmpty { "p" + System.currentTimeMillis() },
+            o.optString("type", "m3u"), o.optString("name"), o.optString("url"),
+            o.optString("user"), o.optString("pass")
+        )
     }
 }
 

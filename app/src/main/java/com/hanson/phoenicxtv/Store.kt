@@ -8,29 +8,106 @@ import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 
-/** Saved source + cached channel list, so the app opens instantly without re-downloading. */
+/**
+ * Saved playlists (one is active at a time) and a cached channel list per playlist,
+ * so the app opens instantly and switching playlists doesn't always re-download.
+ */
 object Store {
     private const val PREFS = "phoenicxtv"
-    private const val KEY_SOURCE = "source"
-    private const val CACHE_FILE = "channels.json"
+    private const val KEY_SOURCES = "sources"
+    private const val KEY_ACTIVE = "active"
+    private const val KEY_DEFAULT_SETUP = "default_setup_v1"
+
+    // Built-in playlist, always available and selected on first launch.
+    const val DEFAULT_ID = "south-indian"
+    private const val DEFAULT_NAME = "South Indian Channels"
+    private const val DEFAULT_URL = "https://raw.githubusercontent.com/hansonds/iptvphoenicx/main/TVSouth.m3u"
 
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    private val memory = HashMap<String, List<Channel>>()
 
-    @Volatile
-    private var channels: List<Channel>? = null
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun source(ctx: Context): Source? =
-        Source.fromJson(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_SOURCE, null))
+    private fun defaultSource() = Source(DEFAULT_ID, "m3u", DEFAULT_NAME, DEFAULT_URL, "", "")
 
-    fun saveSource(ctx: Context, s: Source) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SOURCE, s.toJson()).apply()
+    /**
+     * Runs once (first launch, or first launch after updating from an older version):
+     * removes the previously saved playlist and its cache, and selects the built-in South Indian playlist.
+     */
+    private fun ensureSetup(ctx: Context) {
+        val p = prefs(ctx)
+        if (p.getBoolean(KEY_DEFAULT_SETUP, false)) return
+        File(ctx.filesDir, "channels.json").delete()            // cache of the old single-playlist version
+        p.edit()
+            .remove("source")                                     // old single-playlist setting
+            .putString(KEY_SOURCES, JSONArray().put(defaultSource().toJsonObject()).toString())
+            .putString(KEY_ACTIVE, DEFAULT_ID)
+            .putBoolean(KEY_DEFAULT_SETUP, true)
+            .apply()
+        memory.clear()
     }
 
-    /** Channels from memory or disk cache; null if nothing has been loaded yet. */
-    fun cached(ctx: Context): List<Channel>? {
-        channels?.let { return it }
-        val f = File(ctx.filesDir, CACHE_FILE)
+    // ---------------------------------------------------------------- playlists
+
+    fun sources(ctx: Context): List<Source> {
+        ensureSetup(ctx)
+        val list = ArrayList<Source>()
+        try {
+            val arr = JSONArray(prefs(ctx).getString(KEY_SOURCES, "[]"))
+            for (i in 0 until arr.length()) list.add(Source.fromJsonObject(arr.getJSONObject(i)))
+        } catch (e: Exception) { }
+        // The built-in playlist is always first and can't be lost.
+        if (list.none { it.id == DEFAULT_ID }) list.add(0, defaultSource())
+        return list
+    }
+
+    private fun saveSources(ctx: Context, list: List<Source>) {
+        val arr = JSONArray()
+        for (s in list) arr.put(s.toJsonObject())
+        prefs(ctx).edit().putString(KEY_SOURCES, arr.toString()).apply()
+    }
+
+    fun active(ctx: Context): Source {
+        val all = sources(ctx)
+        val id = prefs(ctx).getString(KEY_ACTIVE, DEFAULT_ID)
+        return all.firstOrNull { it.id == id } ?: all.first()
+    }
+
+    fun setActive(ctx: Context, id: String) {
+        prefs(ctx).edit().putString(KEY_ACTIVE, id).apply()
+    }
+
+    /** Adds a new playlist and makes it the active one. */
+    fun addSource(ctx: Context, s: Source) {
+        val list = sources(ctx).toMutableList()
+        list.add(s)
+        saveSources(ctx, list)
+        setActive(ctx, s.id)
+    }
+
+    /** Removes a playlist you added (the built-in one stays). */
+    fun removeSource(ctx: Context, id: String) {
+        if (id == DEFAULT_ID) return
+        val wasActive = active(ctx).id == id
+        saveSources(ctx, sources(ctx).filter { it.id != id })
+        cacheFile(ctx, id).delete()
+        synchronized(memory) { memory.remove(id) }
+        if (wasActive) setActive(ctx, DEFAULT_ID)
+    }
+
+    fun newId(): String = "p" + System.currentTimeMillis()
+
+    // ---------------------------------------------------------------- channels of the active playlist
+
+    private fun cacheFile(ctx: Context, id: String) = File(ctx.filesDir, "channels_$id.json")
+
+    /** Channels of the active playlist from memory or disk cache; null if it hasn't been loaded yet. */
+    fun cached(ctx: Context): List<Channel>? = cachedFor(ctx, active(ctx).id)
+
+    private fun cachedFor(ctx: Context, id: String): List<Channel>? {
+        synchronized(memory) { memory[id]?.let { return it } }
+        val f = cacheFile(ctx, id)
         if (!f.exists()) return null
         return try {
             val arr = JSONArray(f.readText())
@@ -47,7 +124,7 @@ object Store {
                     )
                 )
             }
-            channels = list
+            synchronized(memory) { memory[id] = list }
             list
         } catch (e: Exception) {
             null
@@ -58,7 +135,7 @@ object Store {
 
     fun group(ctx: Context, name: String): Group? = groups(ctx).firstOrNull { it.name == name }
 
-    /** Downloads the source on a background thread and caches the result. Callbacks run on the main thread. */
+    /** Downloads a playlist on a background thread and caches the result. Callbacks run on the main thread. */
     fun refresh(ctx: Context, source: Source, onDone: (List<Channel>) -> Unit, onError: (String) -> Unit) {
         val app = ctx.applicationContext
         io.execute {
@@ -76,8 +153,8 @@ object Store {
                     if (c.referer != null) o.put("r", c.referer)
                     arr.put(o)
                 }
-                File(app.filesDir, CACHE_FILE).writeText(arr.toString())
-                channels = list
+                cacheFile(app, source.id).writeText(arr.toString())
+                synchronized(memory) { memory[source.id] = list }
                 main.post { onDone(list) }
             } catch (e: Exception) {
                 main.post { onError(e.message ?: e.javaClass.simpleName) }

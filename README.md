@@ -6,15 +6,17 @@ A very small IPTV player for **Fire TV**, **Android TV** and Android phones. No 
 
 ## What it does
 
-1. **Add a playlist** — an M3U / M3U8 link, or an Xtream Codes login (server, username, password).
-2. **Home** shows the **groups** in that playlist (for example *Malayalam*, *Tamil*, *News*).
+1. **Ready to watch:** the built-in **South Indian Channels** playlist (Tamil, Malayalam, Telugu, Kannada, Hindi, Sports and more) is selected on first launch.
+   Under **Playlists** you can add your own: an M3U / M3U8 link or an Xtream Codes login (server, username, password).
+   You can keep several and choose which one is active; only one is shown at a time.
+2. **Home** shows the **groups** of the active playlist as a grid of tiles (for example *Malayalam*, *Tamil*, *News*).
 3. Open a group to see its channels as a **grid of tiles with logos**.
 4. Click a channel and it **plays full screen**. Press **Back** to return to the list.
    While playing, **Up / Down** switches to the previous / next channel in the group.
 5. If a stream drops or freezes, the player **reconnects by itself**. If a channel can't be played,
    a clear screen says why, with **Retry** and **Next channel** buttons.
 
-The playlist is cached on the device, so the app opens instantly; use **Refresh** to re-download it and **Change playlist** to use a different one.
+The playlist is cached on the device, so the app opens instantly; use **Refresh** to re-download it and **Playlists** to switch, add or remove playlists (hold OK on one you added to remove it).
 
 ## Install
 

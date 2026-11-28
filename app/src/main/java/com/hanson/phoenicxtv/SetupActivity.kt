@@ -8,7 +8,7 @@ import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.TextView
 
-/** Add / change the playlist: an M3U link or Xtream Codes login. */
+/** Add another playlist: an M3U link or Xtream Codes login. It becomes the active playlist. */
 class SetupActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,18 +30,6 @@ class SetupActivity : Activity() {
             xtream.visibility = if (isXtream) View.VISIBLE else View.GONE
         }
 
-        // Pre-fill the current playlist so it can be edited.
-        Store.source(this)?.let { s ->
-            name.setText(s.name)
-            if (s.type == "xtream") {
-                type.check(R.id.type_xtream)
-                server.setText(s.url)
-                user.setText(s.user)
-                pass.setText(s.pass)
-            } else {
-                url.setText(s.url)
-            }
-        }
         applyType(type.checkedRadioButtonId == R.id.type_xtream)
         type.setOnCheckedChangeListener { _, id -> applyType(id == R.id.type_xtream) }
 
@@ -56,7 +44,7 @@ class SetupActivity : Activity() {
                     status.text = getString(R.string.setup_error_empty); return@setOnClickListener
                 }
                 val full = if (host.startsWith("http")) host else "http://$host"
-                source = Source("xtream", name.text.toString().trim().ifEmpty { "Xtream" }, full, u, p)
+                source = Source(Store.newId(), "xtream", name.text.toString().trim().ifEmpty { "Xtream" }, full, u, p)
             } else {
                 val link = url.text.toString().trim()
                 if (link.isEmpty()) {
@@ -64,14 +52,14 @@ class SetupActivity : Activity() {
                 }
                 // An Xtream get.php link pasted as M3U works as a plain M3U link too.
                 val full = if (link.startsWith("http")) link else "http://$link"
-                source = Source("m3u", name.text.toString().trim().ifEmpty { "Playlist" }, full, "", "")
+                source = Source(Store.newId(), "m3u", name.text.toString().trim().ifEmpty { "My playlist" }, full, "", "")
             }
 
             save.isEnabled = false
             status.text = getString(R.string.setup_loading)
             Store.refresh(this, source,
                 onDone = {
-                    Store.saveSource(this, source)
+                    Store.addSource(this, source)
                     setResult(RESULT_OK)
                     finish()
                 },
