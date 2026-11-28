@@ -183,8 +183,9 @@ class PlayerActivity : Activity() {
         attempts = ArrayList()
         val url = c.url
         val lower = url.lowercase()
-        attempts.add(Attempt(url, null))
-        if (!lower.contains(".m3u8")) attempts.add(Attempt(url, MimeTypes.APPLICATION_M3U8))
+        val isDash = lower.contains(".mpd")
+        attempts.add(Attempt(url, if (isDash) MimeTypes.APPLICATION_MPD else null))
+        if (!lower.contains(".m3u8") && !isDash) attempts.add(Attempt(url, MimeTypes.APPLICATION_M3U8))
         when {
             lower.endsWith(".ts") -> attempts.add(Attempt(url.dropLast(3) + ".m3u8", null))
             lower.endsWith(".m3u8") -> attempts.add(Attempt(url.dropLast(5) + ".ts", null))
@@ -215,14 +216,24 @@ class PlayerActivity : Activity() {
         val extractors = DefaultExtractorsFactory()
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
 
-        val item = MediaItem.Builder().setUri(a.url).setMimeType(a.mimeType).build()
-        val factory = DefaultMediaSourceFactory(http, extractors)
-            // Before a channel has played, fail fast so the next way of opening it is tried quickly;
-            // once it has played, retry a few times to ride out a network blip.
-            .setLoadErrorHandlingPolicy(QuickRetryPolicy(if (hasPlayed) 3 else 1))
-        p.setMediaSource(factory.createMediaSource(item))
-        p.prepare()
-        p.playWhenReady = true
+        try {
+            val item = MediaItem.Builder().setUri(a.url).setMimeType(a.mimeType).build()
+            val factory = DefaultMediaSourceFactory(http, extractors)
+                // Before a channel has played, fail fast so the next way of opening it is tried quickly;
+                // once it has played, retry a few times to ride out a network blip.
+                .setLoadErrorHandlingPolicy(QuickRetryPolicy(if (hasPlayed) 3 else 1))
+            p.setMediaSource(factory.createMediaSource(item))
+            p.prepare()
+            p.playWhenReady = true
+        } catch (e: Exception) {
+            // A link the player can't even open (unknown format, bad address…): treat it as a failed attempt
+            // and move on / show the error screen — never crash the app.
+            handler.post {
+                if (hasPlayed) scheduleReconnect() else tryNextOrFail(
+                    PlaybackException(e.message, e, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED)
+                )
+            }
+        }
     }
 
     /**
@@ -316,7 +327,9 @@ class PlayerActivity : Activity() {
             cause = cause.cause
         }
         val e = error?.errorCode ?: 0
+        val drm = e in 6000..6999   // PlaybackException.ERROR_CODE_DRM_*
         val (title, message) = when {
+            drm -> R.string.err_drm_title to R.string.err_drm_msg
             code == 401 || code == 403 || code == 451 || code == 458 ->
                 R.string.err_unavailable_title to R.string.err_unavailable_msg
             code == 404 || code == 410 ->

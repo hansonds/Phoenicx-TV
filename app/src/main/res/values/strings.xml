@@ -55,4 +55,6 @@
     <string name="playlists_remove">Remove</string>
     <string name="playlists_remove_title">Remove \"%1$s\"?</string>
     <string name="playlists_remove_msg">This playlist will be removed from the app. You can add it again any time.</string>
+    <string name="err_drm_title">Protected channel</string>
+    <string name="err_drm_msg">This channel is encrypted by its broadcaster and can\'t be played in this app.</string>
 </resources>
