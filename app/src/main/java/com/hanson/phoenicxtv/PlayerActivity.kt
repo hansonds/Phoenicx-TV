@@ -69,6 +69,11 @@ class PlayerActivity : Activity() {
     private var hintShown = false          // "audio & subtitles available" hint shown for this channel
     private var dialog: AlertDialog? = null    // audio / subtitle menu currently open
     private var lastError: PlaybackException? = null
+    private lateinit var shutter: View
+    // Viewer's audio / subtitle choices, carried over to every new channel.
+    private var prefAudioLang: String? = null
+    private var prefTextLang: String? = null
+    private var subtitlesOff = false
     private val handler = Handler(Looper.getMainLooper())
 
     private var channels: List<Channel> = emptyList()
@@ -102,6 +107,7 @@ class PlayerActivity : Activity() {
         errorDetail = findViewById(R.id.error_detail)
         retryButton = findViewById(R.id.error_retry)
         subtitles = findViewById(R.id.subtitles)
+        shutter = findViewById(R.id.shutter)
 
         val group = intent.getStringExtra(ChannelsActivity.EXTRA_GROUP) ?: ""
         val open = Store.openGroup
@@ -128,16 +134,25 @@ class PlayerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         if (channels.isEmpty()) return
+        play()
+        handler.removeCallbacks(watchdog)
+        handler.post(watchdog)
+    }
+
+    /** A brand-new player for each channel (and each reconnect): no leftover state from the previous stream. */
+    private fun createPlayer() {
         // Hardware decoders first; the bundled FFmpeg decoder steps in for audio the device cannot play.
         val renderers = AudioOnlyFfmpegRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             // If the device's first video/audio decoder fails to start, try the next one it has.
             .setEnableDecoderFallback(true)
-        // Start (and resume after a network hiccup) as soon as 1–2 s of video is ready,
-        // while keeping up to 50 s buffered ahead to ride out slow patches.
+        // Start (and resume after a network hiccup) as soon as 1–2 s of video is ready, keep up to 30 s
+        // buffered ahead — but never more than 24 MB, so TV sticks with little memory don't slow down or hang
+        // after playing for a long time.
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(15000, 50000, 1000, 2000)
-            .setPrioritizeTimeOverSizeThresholds(true)
+            .setBufferDurationsMs(15000, 30000, 1000, 2000)
+            .setTargetBufferBytes(24 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
             .build()
         // Assume a decent connection at first so channels open in good quality,
         // but let the player step down quickly if the network can't keep up.
@@ -195,6 +210,10 @@ class PlayerActivity : Activity() {
                 subtitles.visibility = if (text.isBlank()) View.GONE else View.VISIBLE
             }
 
+            override fun onRenderedFirstFrame() {
+                shutter.visibility = View.GONE      // the new channel's picture is on screen
+            }
+
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     aspect = videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height
@@ -206,9 +225,33 @@ class PlayerActivity : Activity() {
                 onError(error)
             }
         })
+        // Viewer's earlier audio / subtitle choices.
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setPreferredAudioLanguage(prefAudioLang)
+            .setPreferredTextLanguage(prefTextLang)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subtitlesOff)
+            .build()
         player = p
-        play()
-        handler.post(watchdog)
+    }
+
+    private fun releasePlayer() {
+        player?.release()
+        player = null
+    }
+
+    /**
+     * A new, empty video surface. A surface that was drawn on by one decoder (e.g. the MPEG-2 software decoder)
+     * can glitch or stay stuck when another decoder takes it over, so every channel gets a fresh one.
+     */
+    private fun freshSurface() {
+        val old = surface
+        val fresh = SurfaceView(this)
+        fresh.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, android.view.Gravity.CENTER
+        )
+        frame.removeView(old)
+        frame.addView(fresh, 0)
+        surface = fresh
     }
 
     override fun onStop() {
@@ -218,8 +261,7 @@ class PlayerActivity : Activity() {
         handler.removeCallbacks(watchdog)
         handler.removeCallbacks(reconnectNow)
         handler.removeCallbacks(startChannel)
-        player?.release()
-        player = null
+        releasePlayer()
     }
 
     // ---------------------------------------------------------------- playback
@@ -229,6 +271,10 @@ class PlayerActivity : Activity() {
         handler.removeCallbacks(reconnectNow)
         val c = channels[index]
         setResult(RESULT_OK, Intent().putExtra(EXTRA_INDEX, index))
+        releasePlayer()
+        freshSurface()
+        shutter.visibility = View.VISIBLE
+        createPlayer()
         hideError()
         showInfo(c.name)
         hintShown = false
@@ -276,7 +322,13 @@ class PlayerActivity : Activity() {
             .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
 
         try {
-            val item = MediaItem.Builder().setUri(a.url).setMimeType(a.mimeType).build()
+            val item = MediaItem.Builder().setUri(a.url).setMimeType(a.mimeType)
+                // Play live channels at exactly normal speed. (The player otherwise speeds up / slows down slightly
+                // to stay near "live", which sounds and looks glitchy on many TV boxes.)
+                .setLiveConfiguration(
+                    MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()
+                )
+                .build()
             // Before a channel has played, fail fast so the next way of opening it is tried quickly;
             // once it has played, retry a few times to ride out a network blip.
             val retry = QuickRetryPolicy(if (hasPlayed) 3 else 1)
@@ -317,7 +369,8 @@ class PlayerActivity : Activity() {
      */
     private val watchdog = object : Runnable {
         override fun run() {
-            val p = player ?: return
+            val p = player
+            if (p == null) { handler.postDelayed(this, 1000); return }
             val t = now()
             if (p.playWhenReady && current != null) {
                 when (p.playbackState) {
@@ -369,6 +422,9 @@ class PlayerActivity : Activity() {
         if (reconnects >= MAX_RECONNECTS) { giveUp(); return }
         reconnects++
         showInfo(getString(R.string.player_reconnecting))
+        releasePlayer()
+        freshSurface()
+        createPlayer()
         load(a)
     }
 
@@ -491,7 +547,8 @@ class PlayerActivity : Activity() {
         handler.removeCallbacks(startChannel)
         handler.removeCallbacks(reconnectNow)
         current = null
-        player?.stop()
+        releasePlayer()
+        shutter.visibility = View.VISIBLE
         hideError()
         clearSubtitles()
         progress.visibility = View.VISIBLE
@@ -614,6 +671,7 @@ class PlayerActivity : Activity() {
                         // Remember the language so the next channels pick it too.
                         .setPreferredAudioLanguage(o.format.language)
                         .build()
+                    prefAudioLang = o.format.language
                 }
                 d.dismiss()
             }
@@ -632,12 +690,15 @@ class PlayerActivity : Activity() {
                     val b = p.trackSelectionParameters.buildUpon()
                     if (which == 0) {
                         b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        subtitlesOff = true
                         clearSubtitles()
                     } else {
                         val o = options[which - 1]
                         b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                             .setOverrideForType(TrackSelectionOverride(o.group.mediaTrackGroup, o.index))
                             .setPreferredTextLanguage(o.format.language)
+                        subtitlesOff = false
+                        prefTextLang = o.format.language
                     }
                     p.trackSelectionParameters = b.build()
                 }

@@ -17,6 +17,13 @@
             android:layout_gravity="center" />
     </FrameLayout>
 
+    <!-- Black cover while a channel starts, so the previous channel's last frame never shows. -->
+    <View
+        android:id="@+id/shutter"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/black" />
+
     <ProgressBar
         android:id="@+id/progress"
         android:layout_width="56dp"
