@@ -55,15 +55,27 @@ class SetupActivity : Activity() {
                 source = Source(Store.newId(), "m3u", name.text.toString().trim().ifEmpty { "My playlist" }, full, "", "")
             }
 
+            // Same link already saved: just switch to it.
+            Store.sources(this).firstOrNull {
+                it.type == source.type && it.url.trimEnd('/') == source.url.trimEnd('/') && it.user == source.user
+            }?.let { existing ->
+                Store.setActive(this, existing.id)
+                setResult(RESULT_OK)
+                finish()
+                return@setOnClickListener
+            }
+
             save.isEnabled = false
             status.text = getString(R.string.setup_loading)
             Store.refresh(this, source,
                 onDone = {
+                    if (isFinishing || isDestroyed) return@refresh   // left the screen while loading
                     Store.addSource(this, source)
                     setResult(RESULT_OK)
                     finish()
                 },
                 onError = { msg ->
+                    if (isFinishing || isDestroyed) return@refresh
                     save.isEnabled = true
                     status.text = getString(R.string.setup_error_load, msg)
                 })

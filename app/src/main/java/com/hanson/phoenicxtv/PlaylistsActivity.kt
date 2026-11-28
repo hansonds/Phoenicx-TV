@@ -56,7 +56,10 @@ class PlaylistsActivity : Activity() {
     }
 
     private fun confirmRemove(s: Source) {
-        if (s.builtIn) return
+        if (s.builtIn) {
+            android.widget.Toast.makeText(this, R.string.playlists_builtin_keep, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(getString(R.string.playlists_remove_title, s.name))
             .setMessage(R.string.playlists_remove_msg)

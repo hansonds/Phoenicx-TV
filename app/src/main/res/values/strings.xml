@@ -67,4 +67,5 @@
     <string name="tracks_off">Off</string>
     <string name="tracks_audio_n">Audio track %1$d</string>
     <string name="tracks_subtitle_n">Subtitles %1$d</string>
+    <string name="playlists_builtin_keep">The built-in playlist can\'t be removed.</string>
 </resources>

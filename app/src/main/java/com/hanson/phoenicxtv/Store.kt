@@ -26,6 +26,19 @@ object Store {
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val memory = HashMap<String, List<Channel>>()
+    private val lastFetched = HashMap<String, Long>()
+
+    /**
+     * The exact channel list shown on the open channel screen. The player uses it, so the channel you
+     * click is the channel that plays — even if the playlist was updated in the background meanwhile.
+     */
+    @Volatile var openGroup: Pair<String, List<Channel>>? = null
+
+    /** True if this playlist was downloaded in the last [ms] milliseconds (avoids re-downloading on every rotation). */
+    fun fetchedRecently(id: String, ms: Long): Boolean = synchronized(lastFetched) {
+        val t = lastFetched[id] ?: return false
+        android.os.SystemClock.elapsedRealtime() - t < ms
+    }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -45,7 +58,7 @@ object Store {
             .putString(KEY_ACTIVE, DEFAULT_ID)
             .putBoolean(KEY_DEFAULT_SETUP, true)
             .apply()
-        memory.clear()
+        synchronized(memory) { memory.clear() }
     }
 
     // ---------------------------------------------------------------- playlists
@@ -153,8 +166,13 @@ object Store {
                     if (c.referer != null) o.put("r", c.referer)
                     arr.put(o)
                 }
-                cacheFile(app, source.id).writeText(arr.toString())
+                // Write to a temporary file first, then swap it in: an interrupted save can't damage the cache.
+                val target = cacheFile(app, source.id)
+                val tmp = File(target.path + ".tmp")
+                tmp.writeText(arr.toString())
+                if (!tmp.renameTo(target)) { target.delete(); tmp.renameTo(target) }
                 synchronized(memory) { memory[source.id] = list }
+                synchronized(lastFetched) { lastFetched[source.id] = android.os.SystemClock.elapsedRealtime() }
                 main.post { onDone(list) }
             } catch (e: Exception) {
                 main.post { onError(e.message ?: e.javaClass.simpleName) }

@@ -15,6 +15,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -63,6 +64,8 @@ class PlayerActivity : Activity() {
     private lateinit var retryButton: Button
     private lateinit var subtitles: TextView
     private var hintShown = false          // "audio & subtitles available" hint shown for this channel
+    private var dialog: AlertDialog? = null    // audio / subtitle menu currently open
+    private var lastError: PlaybackException? = null
     private val handler = Handler(Looper.getMainLooper())
 
     private var channels: List<Channel> = emptyList()
@@ -98,8 +101,15 @@ class PlayerActivity : Activity() {
         subtitles = findViewById(R.id.subtitles)
 
         val group = intent.getStringExtra(ChannelsActivity.EXTRA_GROUP) ?: ""
-        channels = Store.group(this, group)?.channels ?: emptyList()
+        val open = Store.openGroup
+        channels = if (open != null && open.first == group) open.second
+                   else Store.group(this, group)?.channels ?: emptyList()
         index = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, maxOf(0, channels.size - 1))
+        val url = intent.getStringExtra(EXTRA_URL)
+        if (url != null && channels.getOrNull(index)?.url != url) {
+            val found = channels.indexOfFirst { it.url == url }
+            if (found >= 0) index = found
+        }
         if (channels.isEmpty()) { finish(); return }
 
         retryButton.setOnClickListener { patient = true; play() }
@@ -118,6 +128,8 @@ class PlayerActivity : Activity() {
         // Hardware decoders first; the bundled FFmpeg decoder steps in for audio the device cannot play.
         val renderers = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            // If the device's first video/audio decoder fails to start, try the next one it has.
+            .setEnableDecoderFallback(true)
         // Start (and resume after a network hiccup) as soon as 1–2 s of video is ready,
         // while keeping up to 50 s buffered ahead to ride out slow patches.
         val loadControl = DefaultLoadControl.Builder()
@@ -134,6 +146,13 @@ class PlayerActivity : Activity() {
             .setBandwidthMeter(bandwidth)
             .build()
         p.setVideoSurfaceView(surface)
+        // Behave like a proper media app on phones: pause other audio while playing,
+        // and pause (not blast the speaker) when headphones are unplugged.
+        p.setAudioAttributes(
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+            true
+        )
+        p.setHandleAudioBecomingNoisy(true)
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 progress.visibility =
@@ -183,6 +202,8 @@ class PlayerActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        dialog?.dismiss()
+        dialog = null
         handler.removeCallbacks(watchdog)
         handler.removeCallbacks(reconnectNow)
         handler.removeCallbacks(startChannel)
@@ -204,6 +225,7 @@ class PlayerActivity : Activity() {
         aspect = 0f
         hasPlayed = false
         reconnects = 0
+        lastError = null
 
         // Ways to open the channel, in order: as given → forced HLS (playlists without .m3u8) → the other extension.
         attempts = ArrayList()
@@ -284,6 +306,11 @@ class PlayerActivity : Activity() {
                         }
                     }
                     Player.STATE_READY -> {
+                        if (p.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) {
+                            frozenSince = t      // the device is holding playback back — not a frozen stream
+                            handler.postDelayed(this, 1000)
+                            return
+                        }
                         val pos = p.currentPosition
                         if (pos != lastPosition) {
                             lastPosition = pos
@@ -303,6 +330,7 @@ class PlayerActivity : Activity() {
 
     private fun scheduleReconnect() {
         handler.removeCallbacks(reconnectNow)
+        if (reconnects >= MAX_RECONNECTS) { giveUp(); return }
         // 1 s for the first few tries, then back off a little so a dead server isn't hammered.
         val delay = if (reconnects < 5) 1000L else 3000L
         handler.postDelayed(reconnectNow, delay)
@@ -311,12 +339,23 @@ class PlayerActivity : Activity() {
     /** Reloads the current stream from the live edge. */
     private fun reconnect() {
         val a = current ?: return
+        if (reconnects >= MAX_RECONNECTS) { giveUp(); return }
         reconnects++
         showInfo(getString(R.string.player_reconnecting))
         load(a)
     }
 
+    /** The stream dropped and didn't come back after many tries: stop and show the error screen. */
+    private fun giveUp() {
+        handler.removeCallbacks(reconnectNow)
+        current = null
+        player?.stop()
+        progress.visibility = View.GONE
+        showError(lastError)
+    }
+
     private fun onError(error: PlaybackException) {
+        lastError = error
         // Fell behind the live window (e.g. after a long network pause): jump back to live.
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
             player?.seekToDefaultPosition()
@@ -523,7 +562,8 @@ class PlayerActivity : Activity() {
             getString(R.string.tracks_audio) + "  ·  " + currentAudio,
             getString(R.string.tracks_subtitles) + "  ·  " + currentText
         )
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        dialog?.dismiss()
+        dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(channels[index].name)
             .setItems(items) { _, which ->
                 if (which == 0) chooseAudio(trackOptions(C.TRACK_TYPE_AUDIO))
@@ -535,7 +575,8 @@ class PlayerActivity : Activity() {
     private fun chooseAudio(options: List<TrackOption>) {
         if (options.isEmpty()) return
         val checked = options.indexOfFirst { it.selected }
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        dialog?.dismiss()
+        dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(R.string.tracks_audio)
             .setSingleChoiceItems(options.map { it.label }.toTypedArray(), checked) { d, which ->
                 val o = options[which]
@@ -555,7 +596,8 @@ class PlayerActivity : Activity() {
     private fun chooseSubtitles(options: List<TrackOption>) {
         val labels = arrayOf(getString(R.string.tracks_off)) + options.map { it.label }
         val checked = if (subtitlesOn()) options.indexOfFirst { it.selected } + 1 else 0
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        dialog?.dismiss()
+        dialog = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(R.string.tracks_subtitles)
             .setSingleChoiceItems(labels, checked) { d, which ->
                 val p = player
@@ -637,6 +679,8 @@ class PlayerActivity : Activity() {
 
     companion object {
         const val EXTRA_INDEX = "index"
+        const val EXTRA_URL = "url"
+        private const val MAX_RECONNECTS = 12            // ~25 s of reconnecting before showing the error screen
         private const val SWITCH_DELAY_MS = 350L        // wait this long after the last Up/Down press
         private const val STALL_RECONNECT_MS = 6000L    // buffering this long mid-play → reconnect
         private const val FROZEN_RECONNECT_MS = 5000L   // picture not moving this long → reconnect

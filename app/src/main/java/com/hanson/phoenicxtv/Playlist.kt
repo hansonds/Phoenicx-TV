@@ -68,7 +68,15 @@ object Playlist {
             if (line.startsWith("#EXTINF", ignoreCase = true)) {
                 ua = null
                 ref = null
-                val comma = line.lastIndexOf(',')
+                // The name starts after the first comma that is not inside a quoted attribute
+                // (logo links can contain commas; channel names can too).
+                var comma = -1
+                var inQuotes = false
+                for (i in line.indices) {
+                    val ch = line[i]
+                    if (ch == '"') inQuotes = !inQuotes
+                    else if (ch == ',' && !inQuotes) { comma = i; break }
+                }
                 name = if (comma >= 0) line.substring(comma + 1).trim() else ""
                 val attrs = if (comma >= 0) line.substring(0, comma) else line
                 logo = attr(attrs, "tvg-logo")
@@ -142,7 +150,14 @@ object Playlist {
             // Categories are optional; channels still load below.
         }
 
-        val streams = JSONArray(fetch("$api&action=get_live_streams"))
+        val raw = fetch("$api&action=get_live_streams").trim()
+        if (!raw.startsWith("[")) {
+            // Wrong login: the server answers with an object (user_info.auth = 0) instead of a channel list.
+            throw Exception("login failed — check the server, username and password")
+        }
+        val streams = JSONArray(raw)
+        val pathUser = android.net.Uri.encode(s.user)
+        val pathPass = android.net.Uri.encode(s.pass)
         val result = ArrayList<Channel>(streams.length())
         for (i in 0 until streams.length()) {
             val o = streams.getJSONObject(i)
@@ -151,7 +166,7 @@ object Playlist {
             val name = o.optString("name").ifEmpty { "Channel $id" }
             val logo = o.optString("stream_icon").takeIf { it.startsWith("http") }
             val group = categories[o.optString("category_id")]?.takeIf { it.isNotBlank() } ?: "Other"
-            result.add(Channel(name, "$base/live/${s.user}/${s.pass}/$id.ts", logo, group))
+            result.add(Channel(name, "$base/live/$pathUser/$pathPass/$id.ts", logo, group))
         }
         return result
     }

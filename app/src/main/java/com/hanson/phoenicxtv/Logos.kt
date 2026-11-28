@@ -19,15 +19,19 @@ object Logos {
     private val memory = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
+    /** Logo links that failed this session — not tried again on every scroll. */
+    private val failed = java.util.Collections.synchronizedSet(HashSet<String>())
 
     fun load(view: ImageView, url: String?) {
         view.tag = url
         view.setImageResource(R.drawable.logo_placeholder)
-        if (url.isNullOrBlank() || !url.startsWith("http")) return
+        if (url.isNullOrBlank() || !url.startsWith("http") || failed.contains(url)) return
         memory.get(url)?.let { view.setImageBitmap(it); return }
         val dir = view.context.applicationContext.cacheDir
         pool.execute {
+            if (view.tag != url) return@execute          // tile was reused for another channel meanwhile
             val bmp = try { fromDisk(dir, url) ?: download(dir, url) } catch (e: Exception) { null }
+            if (bmp == null) failed.add(url)
             if (bmp != null) {
                 memory.put(url, bmp)
                 main.post { if (view.tag == url) view.setImageBitmap(bmp) }
@@ -70,6 +74,13 @@ object Logos {
         val opts = BitmapFactory.Options().apply {
             inSampleSize = sample
         }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
+        // Scale down to at most MAX_PX so the memory cache holds many logos instead of a few big ones.
+        val longest = maxOf(bmp.width, bmp.height)
+        if (longest <= MAX_PX) return bmp
+        val scale = MAX_PX.toFloat() / longest
+        val small = Bitmap.createScaledBitmap(bmp, maxOf(1, (bmp.width * scale).toInt()), maxOf(1, (bmp.height * scale).toInt()), true)
+        if (small != bmp) bmp.recycle()
+        return small
     }
 }

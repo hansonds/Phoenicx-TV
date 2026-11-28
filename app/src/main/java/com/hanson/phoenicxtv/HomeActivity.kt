@@ -74,6 +74,7 @@ class HomeActivity : Activity() {
      */
     private fun autoRefresh() {
         if (Store.cached(this) == null) return   // first load is already being downloaded by show()
+        if (Store.fetchedRecently(Store.active(this).id, 2 * 60 * 1000L)) return   // just checked (e.g. phone rotated)
         lastAutoRefresh = android.os.SystemClock.elapsedRealtime()
         val source = Store.active(this)
         val before = Store.cached(this)?.size ?: 0

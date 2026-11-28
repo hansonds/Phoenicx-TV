@@ -24,11 +24,17 @@ class ChannelsActivity : Activity() {
         val groupName = intent.getStringExtra(EXTRA_GROUP) ?: ""
         findViewById<TextView>(R.id.title).text = groupName
         channels = Store.group(this, groupName)?.channels ?: emptyList()
+        Store.openGroup = groupName to channels
 
         val list = findViewById<RecyclerView>(R.id.list)
         // As many ~150 dp square tiles per row as fit the screen (6 on a 1080p TV, 2–3 on a phone).
         val dm = resources.displayMetrics
-        val widthDp = dm.widthPixels / dm.density - 48
+        if (dm.widthPixels / dm.density < 560) {
+            // Phones: slimmer side margins.
+            val side = (18 * dm.density).toInt()
+            (list.parent as View).setPadding(side, (list.parent as View).paddingTop, side, (list.parent as View).paddingBottom)
+        }
+        val widthDp = dm.widthPixels / dm.density - (if (dm.widthPixels / dm.density < 560) 36 else 80)
         val columns = (widthDp / 150f).toInt().coerceIn(2, 8)
         list.layoutManager = GridLayoutManager(this, columns)
         list.adapter = ChannelAdapter()
@@ -41,6 +47,12 @@ class ChannelsActivity : Activity() {
         } else {
             list.post { list.findViewHolderForAdapterPosition(0)?.itemView?.requestFocus() }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Keep the player's list in step with this screen (e.g. after coming back from another group).
+        Store.openGroup = (intent.getStringExtra(EXTRA_GROUP) ?: "") to channels
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -57,7 +69,8 @@ class ChannelsActivity : Activity() {
         startActivityForResult(
             Intent(this, PlayerActivity::class.java)
                 .putExtra(EXTRA_GROUP, intent.getStringExtra(EXTRA_GROUP))
-                .putExtra(PlayerActivity.EXTRA_INDEX, index),
+                .putExtra(PlayerActivity.EXTRA_INDEX, index)
+                .putExtra(PlayerActivity.EXTRA_URL, channels[index].url),
             1
         )
     }
