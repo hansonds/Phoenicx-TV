@@ -32,6 +32,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.hls.DefaultHlsExtractorFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -70,6 +71,10 @@ class PlayerActivity : Activity() {
     private var dialog: AlertDialog? = null    // audio / subtitle menu currently open
     private var lastError: PlaybackException? = null
     private lateinit var shutter: View
+    private lateinit var stats: TextView
+    private var bandwidthMeter: DefaultBandwidthMeter? = null
+    private var videoDecoderName: String? = null
+    private var audioDecoderName: String? = null
     // Viewer's audio / subtitle choices, carried over to every new channel.
     private var prefAudioLang: String? = null
     private var prefTextLang: String? = null
@@ -108,6 +113,9 @@ class PlayerActivity : Activity() {
         retryButton = findViewById(R.id.error_retry)
         subtitles = findViewById(R.id.subtitles)
         shutter = findViewById(R.id.shutter)
+        stats = findViewById(R.id.stats)
+        // Phone: long-press the picture for the info screen.
+        frame.setOnLongClickListener { toggleStats(); true }
 
         val group = intent.getStringExtra(ChannelsActivity.EXTRA_GROUP) ?: ""
         val open = Store.openGroup
@@ -159,6 +167,7 @@ class PlayerActivity : Activity() {
         val bandwidth = DefaultBandwidthMeter.Builder(this)
             .setInitialBitrateEstimate(6_000_000L)
             .build()
+        bandwidthMeter = bandwidth
         val p = ExoPlayer.Builder(this, renderers)
             .setLoadControl(loadControl)
             .setBandwidthMeter(bandwidth)
@@ -225,6 +234,20 @@ class PlayerActivity : Activity() {
                 onError(error)
             }
         })
+        // Which decoders are really used — shown on the info screen (≡ / long-press).
+        p.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime, decoderName: String,
+                initializedTimestampMs: Long, initializationDurationMs: Long
+            ) { videoDecoderName = decoderName }
+
+            override fun onAudioDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime, decoderName: String,
+                initializedTimestampMs: Long, initializationDurationMs: Long
+            ) { audioDecoderName = decoderName }
+        })
+        videoDecoderName = null
+        audioDecoderName = null
         // Viewer's earlier audio / subtitle choices.
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .setPreferredAudioLanguage(prefAudioLang)
@@ -338,10 +361,10 @@ class PlayerActivity : Activity() {
                     // Read the first piece of the stream to find its tracks instead of trusting the playlist's
                     // CODECS list: many free channels list only the video codec, which otherwise means NO SOUND.
                     .setAllowChunklessPreparation(false)
-                    // Same lenient MPEG-TS reading as plain streams; also show closed captions the playlist forgot.
-                    .setExtractorFactory(
-                        DefaultHlsExtractorFactory(DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS, true)
-                    )
+                    // Default HLS stream reading (also shows closed captions the playlist forgot to declare).
+                    // NOTE: don't force FLAG_DETECT_ACCESS_UNITS here — with interlaced H.264 (common on satellite
+                    // restreams) it splits frames and the video freezes on Fire TV while the sound keeps playing.
+                    .setExtractorFactory(DefaultHlsExtractorFactory())
                     .setLoadErrorHandlingPolicy(retry)
                     .createMediaSource(item)
             } else {
@@ -718,6 +741,73 @@ class PlayerActivity : Activity() {
         else -> mime.substringAfter('/').uppercase()
     }
 
+    // ---------------------------------------------------------------- info screen (diagnostics)
+
+    private val statsUpdater = object : Runnable {
+        override fun run() {
+            if (stats.visibility != View.VISIBLE) return
+            stats.text = statsText()
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    private fun toggleStats() {
+        if (stats.visibility == View.VISIBLE) {
+            stats.visibility = View.GONE
+            handler.removeCallbacks(statsUpdater)
+        } else {
+            stats.visibility = View.VISIBLE
+            handler.removeCallbacks(statsUpdater)
+            handler.post(statsUpdater)
+        }
+    }
+
+    private fun statsText(): String {
+        val p = player ?: return channels[index].name + "\n(starting…)"
+        val sb = StringBuilder()
+        sb.append(channels[index].name).append('\n')
+        val v = p.videoFormat
+        if (v != null) {
+            sb.append("Video: ").append(codecName(v.sampleMimeType))
+            if (v.width > 0) sb.append("  ").append(v.width).append('×').append(v.height)
+            if (v.frameRate > 0) sb.append("  ").append(String.format(Locale.US, "%.0f fps", v.frameRate))
+            if (v.bitrate > 0) sb.append("  ").append(String.format(Locale.US, "%.1f Mbps", v.bitrate / 1e6))
+            sb.append('\n')
+        } else sb.append("Video: none\n")
+        val vd = videoDecoderName
+        if (vd != null) {
+            val software = vd.contains("ffmpeg", true) || vd.startsWith("c2.android", true) || vd.startsWith("OMX.google", true)
+            sb.append("Decoder: ").append(vd).append(if (software) "  (software)" else "  (hardware)").append('\n')
+        }
+        val c = p.videoDecoderCounters
+        if (c != null) {
+            c.ensureUpdated()
+            sb.append("Frames shown: ").append(c.renderedOutputBufferCount)
+                .append("   dropped: ").append(c.droppedBufferCount)
+                .append("   skipped: ").append(c.skippedOutputBufferCount).append('\n')
+        }
+        val a = p.audioFormat
+        if (a != null) {
+            sb.append("Audio: ").append(a.sampleMimeType?.substringAfter('/')?.uppercase() ?: "?")
+            if (a.sampleRate > 0) sb.append("  ").append(a.sampleRate / 1000).append(" kHz")
+            if (a.channelCount > 0) sb.append("  ").append(a.channelCount).append(" ch")
+            audioDecoderName?.let { sb.append("  · ").append(it) }
+            sb.append('\n')
+        }
+        val buffered = (p.bufferedPosition - p.currentPosition).coerceAtLeast(0) / 1000.0
+        val state = when (p.playbackState) {
+            Player.STATE_BUFFERING -> "loading"
+            Player.STATE_READY -> if (p.isPlaying) "playing" else "paused"
+            Player.STATE_ENDED -> "ended"
+            else -> "idle"
+        }
+        sb.append(String.format(Locale.US, "Buffer: %.1f s   State: %s", buffered, state))
+        bandwidthMeter?.let { sb.append(String.format(Locale.US, "   Net: %.1f Mbps", it.bitrateEstimate / 1e6)) }
+        current?.let { sb.append('\n').append(if (Util.inferContentTypeForUriAndMimeType(android.net.Uri.parse(it.url), it.mimeType) == C.CONTENT_TYPE_HLS) "Stream: HLS" else "Stream: direct") }
+        sb.append("\nVersion ").append(BuildConfig.VERSION_NAME)
+        return sb.toString()
+    }
+
     private fun clearSubtitles() {
         subtitles.text = ""
         subtitles.visibility = View.GONE
@@ -743,7 +833,8 @@ class PlayerActivity : Activity() {
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { switchChannel(-1); return true }
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { switchChannel(1); return true }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> {
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> { toggleStats(); return true }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
                 // On the error screen OK presses the focused button.
                 if (!errorShown) { onOk(); return true }
             }
@@ -770,6 +861,7 @@ class PlayerActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(hideInfo)
+        handler.removeCallbacks(statsUpdater)
         handler.removeCallbacks(watchdog)
         handler.removeCallbacks(reconnectNow)
         handler.removeCallbacks(startChannel)

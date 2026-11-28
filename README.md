@@ -16,7 +16,9 @@ A very small IPTV player for **Fire TV**, **Android TV** and Android phones. No 
 5. **Audio & subtitles:** when a channel has more than one audio language or has subtitles / closed captions,
    a hint appears; press **OK** (or tap on a phone) to switch audio or turn subtitles on/off.
    The chosen audio language is kept for the next channels.
-6. If a stream drops or freezes, the player **reconnects by itself**. If a channel can't be played,
+6. **Info screen:** press **≡ (Menu)** on the remote, or long-press the picture on a phone, to see the video/audio format,
+   which decoder is used (hardware or software), frames shown/dropped, buffer and network speed — handy when a channel misbehaves.
+7. If a stream drops or freezes, the player **reconnects by itself**. If a channel can't be played,
    a clear screen says why, with **Retry** and **Next channel** buttons.
 
 The playlist is saved on the device, so the app opens instantly, and it is checked for changes in the background every time the app opens (new channels appear by themselves); **Refresh** re-downloads it straight away and **Playlists** to switch, add or remove playlists (hold OK on one you added to remove it).
