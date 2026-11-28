@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TV with a slash: "channel unavailable". -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="40dp" android:height="40dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M9,3.5l3,3l3,-3 M7,7H19a2,2 0 0 1 2,2v9 M18.5,20H5a2,2 0 0 1 -2,-2V9a2,2 0 0 1 2,-2 M3,4L21,21" />
+</vector>

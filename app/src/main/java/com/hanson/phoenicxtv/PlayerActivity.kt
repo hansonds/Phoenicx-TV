@@ -5,34 +5,41 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
-import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory
-import androidx.media3.extractor.ts.TsExtractor
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
-/** Full-screen live playback. Back returns to the channel list; Up/Down switch channel. */
+/**
+ * Full-screen live playback.
+ * Back returns to the channel list; Up/Down switch channel; OK shows the channel name.
+ * Recovers by itself from network drops and frozen streams; shows a clear screen when a channel can't play.
+ */
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlayerActivity : Activity() {
 
@@ -43,6 +50,11 @@ class PlayerActivity : Activity() {
     private lateinit var surface: SurfaceView
     private lateinit var progress: ProgressBar
     private lateinit var info: TextView
+    private lateinit var errorView: View
+    private lateinit var errorTitle: TextView
+    private lateinit var errorMessage: TextView
+    private lateinit var errorDetail: TextView
+    private lateinit var retryButton: Button
     private val handler = Handler(Looper.getMainLooper())
 
     private var channels: List<Channel> = emptyList()
@@ -59,6 +71,7 @@ class PlayerActivity : Activity() {
     private var reconnects = 0
 
     private val hideInfo = Runnable { info.visibility = View.GONE }
+    private val startChannel = Runnable { play() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,11 +81,22 @@ class PlayerActivity : Activity() {
         surface = findViewById(R.id.surface)
         progress = findViewById(R.id.progress)
         info = findViewById(R.id.info)
+        errorView = findViewById(R.id.error)
+        errorTitle = findViewById(R.id.error_title)
+        errorMessage = findViewById(R.id.error_message)
+        errorDetail = findViewById(R.id.error_detail)
+        retryButton = findViewById(R.id.error_retry)
 
         val group = intent.getStringExtra(ChannelsActivity.EXTRA_GROUP) ?: ""
         channels = Store.group(this, group)?.channels ?: emptyList()
         index = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, maxOf(0, channels.size - 1))
         if (channels.isEmpty()) { finish(); return }
+
+        retryButton.setOnClickListener { play() }
+        findViewById<Button>(R.id.error_next).setOnClickListener { switchChannel(1) }
+        findViewById<View>(R.id.error_close).setOnClickListener { finish() }
+        // Tap on a phone: show the channel name.
+        frame.setOnClickListener { showInfo(channels[index].name) }
 
         frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resizeSurface() }
         hideSystemBars()
@@ -84,20 +108,20 @@ class PlayerActivity : Activity() {
         // Hardware decoders first; the bundled FFmpeg decoder steps in for audio the device cannot play.
         val renderers = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-        // Live TV: always pick the best quality the device can play instead of ramping up from the lowest.
-        val selector = DefaultTrackSelector(this)
-        selector.parameters = selector.buildUponParameters()
-            .setForceHighestSupportedBitrate(true)
-            .build()
         // Start (and resume after a network hiccup) as soon as 1–2 s of video is ready,
         // while keeping up to 50 s buffered ahead to ride out slow patches.
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(15000, 50000, 1000, 2000)
             .setPrioritizeTimeOverSizeThresholds(true)
             .build()
+        // Assume a decent connection at first so channels open in good quality,
+        // but let the player step down quickly if the network can't keep up.
+        val bandwidth = DefaultBandwidthMeter.Builder(this)
+            .setInitialBitrateEstimate(6_000_000L)
+            .build()
         val p = ExoPlayer.Builder(this, renderers)
-            .setTrackSelector(selector)
             .setLoadControl(loadControl)
+            .setBandwidthMeter(bandwidth)
             .build()
         p.setVideoSurfaceView(surface)
         p.addListener(object : Player.Listener {
@@ -114,7 +138,7 @@ class PlayerActivity : Activity() {
                     reconnects = 0
                 }
                 // A live stream should never "end": treat it as a dropped connection.
-                if (playbackState == Player.STATE_ENDED) scheduleReconnect()
+                if (playbackState == Player.STATE_ENDED && current != null) scheduleReconnect()
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -137,8 +161,68 @@ class PlayerActivity : Activity() {
         super.onStop()
         handler.removeCallbacks(watchdog)
         handler.removeCallbacks(reconnectNow)
+        handler.removeCallbacks(startChannel)
         player?.release()
         player = null
+    }
+
+    // ---------------------------------------------------------------- playback
+
+    private fun play() {
+        handler.removeCallbacks(startChannel)
+        handler.removeCallbacks(reconnectNow)
+        val c = channels[index]
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_INDEX, index))
+        hideError()
+        showInfo(c.name)
+        aspect = 0f
+        hasPlayed = false
+        reconnects = 0
+
+        // Ways to open the channel, in order: as given → forced HLS (playlists without .m3u8) → the other extension.
+        attempts = ArrayList()
+        val url = c.url
+        val lower = url.lowercase()
+        attempts.add(Attempt(url, null))
+        if (!lower.contains(".m3u8")) attempts.add(Attempt(url, MimeTypes.APPLICATION_M3U8))
+        when {
+            lower.endsWith(".ts") -> attempts.add(Attempt(url.dropLast(3) + ".m3u8", null))
+            lower.endsWith(".m3u8") -> attempts.add(Attempt(url.dropLast(5) + ".ts", null))
+        }
+        startNext()
+    }
+
+    private fun startNext() {
+        val a = attempts.removeAt(0)
+        current = a
+        load(a)
+    }
+
+    private fun load(a: Attempt) {
+        val p = player ?: return
+        val c = channels[index]
+        progress.visibility = View.VISIBLE
+        bufferingSince = now()
+        lastPosition = -1L
+        frozenSince = now()
+
+        val http = OkHttpDataSource.Factory(httpClient)
+            .setUserAgent(c.userAgent ?: DEFAULT_UA)
+        if (c.referer != null) http.setDefaultRequestProperties(mapOf("Referer" to c.referer))
+
+        // Lenient MPEG-TS parsing for streams that lack clean access-unit markers.
+        // (Starting on non-IDR keyframes is deliberately NOT enabled: it makes the first seconds blocky.)
+        val extractors = DefaultExtractorsFactory()
+            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
+
+        val item = MediaItem.Builder().setUri(a.url).setMimeType(a.mimeType).build()
+        val factory = DefaultMediaSourceFactory(http, extractors)
+            // Before a channel has played, fail fast so the next way of opening it is tried quickly;
+            // once it has played, retry a few times to ride out a network blip.
+            .setLoadErrorHandlingPolicy(QuickRetryPolicy(if (hasPlayed) 3 else 1))
+        p.setMediaSource(factory.createMediaSource(item))
+        p.prepare()
+        p.playWhenReady = true
     }
 
     /**
@@ -191,66 +275,6 @@ class PlayerActivity : Activity() {
         load(a)
     }
 
-    private fun now() = android.os.SystemClock.elapsedRealtime()
-
-    private fun play() {
-        val c = channels[index]
-        setResult(RESULT_OK, Intent().putExtra(EXTRA_INDEX, index))
-        showInfo(c.name)
-        aspect = 0f
-
-        // Things to try, in order: as given → forced HLS (playlists without .m3u8) → the other extension.
-        attempts = ArrayList()
-        hasPlayed = false
-        reconnects = 0
-        handler.removeCallbacks(reconnectNow)
-        val url = c.url
-        val lower = url.lowercase()
-        attempts.add(Attempt(url, null))
-        if (!lower.contains(".m3u8")) attempts.add(Attempt(url, MimeTypes.APPLICATION_M3U8))
-        when {
-            lower.endsWith(".ts") -> attempts.add(Attempt(url.dropLast(3) + ".m3u8", null))
-            lower.endsWith(".m3u8") -> attempts.add(Attempt(url.dropLast(5) + ".ts", null))
-        }
-        startNext()
-    }
-
-    private fun startNext() {
-        val a = attempts.removeAt(0)
-        current = a
-        load(a)
-    }
-
-    private fun load(a: Attempt) {
-        val p = player ?: return
-        val c = channels[index]
-        progress.visibility = View.VISIBLE
-        bufferingSince = now()
-        lastPosition = -1L
-        frozenSince = now()
-
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(c.userAgent ?: DEFAULT_UA)
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(10000)
-            .setReadTimeoutMs(15000)
-        if (c.referer != null) http.setDefaultRequestProperties(mapOf("Referer" to c.referer))
-
-        // Lenient MPEG-TS parsing for streams that lack clean access-unit markers.
-        // (Starting on non-IDR keyframes is deliberately NOT enabled: it makes the first seconds blocky.)
-        val extractors = DefaultExtractorsFactory()
-            .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_DETECT_ACCESS_UNITS)
-            .setTsExtractorMode(TsExtractor.MODE_MULTI_PMT)
-            .setTsExtractorTimestampSearchBytes(188 * 2000)
-
-        val item = MediaItem.Builder().setUri(a.url).setMimeType(a.mimeType).build()
-        val factory = DefaultMediaSourceFactory(http, extractors)
-            .setLoadErrorHandlingPolicy(QuickRetryPolicy())
-        p.setMediaSource(factory.createMediaSource(item))
-        p.prepare()
-        p.playWhenReady = true
-    }
-
     private fun onError(error: PlaybackException) {
         // Fell behind the live window (e.g. after a long network pause): jump back to live.
         if (error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
@@ -263,54 +287,98 @@ class PlayerActivity : Activity() {
         tryNextOrFail(error)
     }
 
-    /** Before the channel has ever played: try the next way of opening it, or give up with a reason. */
+    /** Before the channel has ever played: try the next way of opening it, or show the error screen. */
     private fun tryNextOrFail(error: PlaybackException?) {
         if (attempts.isNotEmpty()) { startNext(); return }
         current = null
         player?.stop()
         progress.visibility = View.GONE
-        val reason = if (error != null) describe(error) else "timeout"
-        Toast.makeText(this, getString(R.string.player_error) + " (" + reason + ")", Toast.LENGTH_LONG).show()
+        showError(error)
     }
 
     /** Retries a failed network request after 1 s instead of the default growing delay. */
-    private class QuickRetryPolicy : DefaultLoadErrorHandlingPolicy(3) {
+    private class QuickRetryPolicy(minRetries: Int) : DefaultLoadErrorHandlingPolicy(minRetries) {
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
             val d = super.getRetryDelayMsFor(info)
-            return if (d == androidx.media3.common.C.TIME_UNSET) d else 1000L
+            return if (d == C.TIME_UNSET) d else 1000L
         }
     }
 
-    /** Short human reason for the failure, shown in the toast so problems can be diagnosed. */
-    private fun describe(e: PlaybackException): String {
-        var cause: Throwable? = e.cause
+    // ---------------------------------------------------------------- error screen
+
+    private fun showError(error: PlaybackException?) {
+        var code = 0
+        var timedOut = error == null
+        var cause: Throwable? = error?.cause
         while (cause != null) {
-            if (cause is HttpDataSource.InvalidResponseCodeException) return "HTTP " + cause.responseCode
-            if (cause is HttpDataSource.HttpDataSourceException) {
-                return if (cause.cause is java.net.SocketTimeoutException) "timeout" else "network error"
-            }
+            if (cause is HttpDataSource.InvalidResponseCodeException) { code = cause.responseCode; break }
+            if (cause is java.net.SocketTimeoutException) timedOut = true
             cause = cause.cause
         }
-        return when (e.errorCode) {
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "timeout"
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "no connection"
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
-            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED -> "unsupported stream format"
-            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES -> "codec not supported"
-            PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW -> "fell behind live"
-            else -> e.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
+        val e = error?.errorCode ?: 0
+        val (title, message) = when {
+            code == 401 || code == 403 || code == 451 || code == 458 ->
+                R.string.err_unavailable_title to R.string.err_unavailable_msg
+            code == 404 || code == 410 ->
+                R.string.err_offline_title to R.string.err_offline_msg
+            code >= 500 ->
+                R.string.err_server_title to R.string.err_server_msg
+            timedOut ||
+                e == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                e == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ->
+                R.string.err_network_title to R.string.err_network_msg
+            e == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                e == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                e == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
+                R.string.err_codec_title to R.string.err_codec_msg
+            e == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                e == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                e == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+                e == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED ->
+                R.string.err_format_title to R.string.err_format_msg
+            else -> R.string.err_unavailable_title to R.string.err_unavailable_msg
         }
+        errorTitle.setText(title)
+        errorMessage.setText(message)
+        // Small technical hint underneath, useful when reporting a problem.
+        errorDetail.text = when {
+            code != 0 -> channels[index].name + " · HTTP " + code
+            timedOut -> channels[index].name + " · timeout"
+            error != null -> channels[index].name + " · " +
+                error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
+            else -> channels[index].name
+        }
+        info.visibility = View.GONE
+        errorView.visibility = View.VISIBLE
+        retryButton.requestFocus()
     }
 
+    private fun hideError() {
+        errorView.visibility = View.GONE
+    }
+
+    // ---------------------------------------------------------------- channel switching
+
+    /**
+     * Up/Down: the name changes instantly and the old stream stops at once, but the new channel only
+     * starts loading once the remote has been still for a moment — so holding or tapping the button
+     * quickly doesn't pile up connections.
+     */
     private fun switchChannel(delta: Int) {
         if (channels.size < 2) return
         index = (index + delta + channels.size) % channels.size
-        play()
+        handler.removeCallbacks(startChannel)
+        handler.removeCallbacks(reconnectNow)
+        current = null
+        player?.stop()
+        hideError()
+        progress.visibility = View.VISIBLE
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_INDEX, index))
+        showInfo(channels[index].name)
+        handler.postDelayed(startChannel, SWITCH_DELAY_MS)
     }
+
+    // ---------------------------------------------------------------- ui helpers
 
     private fun showInfo(text: String) {
         info.text = text
@@ -335,11 +403,13 @@ class PlayerActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val errorShown = errorView.visibility == View.VISIBLE
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { switchChannel(-1); return true }
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { switchChannel(1); return true }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MENU -> {
-                showInfo(channels[index].name); return true
+                // On the error screen OK presses the focused button.
+                if (!errorShown) { showInfo(channels[index].name); return true }
             }
         }
         return super.onKeyDown(keyCode, event)
@@ -360,20 +430,36 @@ class PlayerActivity : Activity() {
                 or View.SYSTEM_UI_FLAG_FULLSCREEN)
     }
 
+    private fun now() = SystemClock.elapsedRealtime()
+
     override fun onDestroy() {
         handler.removeCallbacks(hideInfo)
         handler.removeCallbacks(watchdog)
         handler.removeCallbacks(reconnectNow)
+        handler.removeCallbacks(startChannel)
         super.onDestroy()
     }
 
     companion object {
         const val EXTRA_INDEX = "index"
-        private const val STALL_RECONNECT_MS = 6000L   // buffering this long mid-play → reconnect
-        private const val FROZEN_RECONNECT_MS = 5000L  // picture not moving this long → reconnect
-        private const val FIRST_START_LIMIT_MS = 15000L // channel never started → try next way / fail
+        private const val SWITCH_DELAY_MS = 350L        // wait this long after the last Up/Down press
+        private const val STALL_RECONNECT_MS = 6000L    // buffering this long mid-play → reconnect
+        private const val FROZEN_RECONNECT_MS = 5000L   // picture not moving this long → reconnect
+        private const val FIRST_START_LIMIT_MS = 12000L // channel never started → try next way / fail
+
         // Browser-like UA: some providers refuse unknown players.
         private const val DEFAULT_UA =
             "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+
+        /** One shared client: keeps connections to the provider open between segments and channel switches. */
+        private val httpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .retryOnConnectionFailure(true)
+                .build()
+        }
     }
 }

@@ -90,6 +90,8 @@ dependencies {
     implementation("androidx.recyclerview:recyclerview:1.4.0")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
+    // OkHttp: keeps connections to the provider open, faster channel starts and fewer stalls.
+    implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
     // FFmpeg audio decoder (LGPL build) for AC-3 / E-AC-3 / DTS / etc. when the device has no hardware decoder.
     implementation(files("libs/media3-decoder-ffmpeg-lgpl.aar"))
 }

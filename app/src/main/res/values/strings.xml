@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Phoenicx TV</string>
+    <string name="app_name">Phoenicx IPTV</string>
 
     <string name="setup_title">Add playlist</string>
     <string name="setup_type_m3u">M3U link</string>
@@ -27,5 +27,21 @@
     <string name="player_loading">Loading…</string>
     <string name="player_reconnecting">Reconnecting…</string>
 
-    <string name="about">Phoenicx TV %1$s · phoenicx.org</string>
+    <string name="about">Phoenicx IPTV %1$s · phoenicx.org</string>
+
+    <string name="close">Close</string>
+    <string name="retry">Retry</string>
+    <string name="next_channel">Next channel</string>
+    <string name="err_unavailable_title">Channel unavailable</string>
+    <string name="err_unavailable_msg">This channel isn\'t available from your provider right now.</string>
+    <string name="err_offline_title">Channel offline</string>
+    <string name="err_offline_msg">Your provider isn\'t broadcasting this channel at the moment. Try again later.</string>
+    <string name="err_server_title">Provider not responding</string>
+    <string name="err_server_msg">Your provider\'s server had a problem. Try again in a moment.</string>
+    <string name="err_network_title">Can\'t reach the channel</string>
+    <string name="err_network_msg">The connection is too slow or was lost. Check your internet and try again.</string>
+    <string name="err_codec_title">Format not supported</string>
+    <string name="err_codec_msg">This device can\'t play the video format this channel uses.</string>
+    <string name="err_format_title">Can\'t play this stream</string>
+    <string name="err_format_msg">This channel sends its stream in a format the player doesn\'t understand.</string>
 </resources>

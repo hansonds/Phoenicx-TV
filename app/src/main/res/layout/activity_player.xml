@@ -37,4 +37,110 @@
         android:textColor="@color/text"
         android:textSize="18sp"
         android:visibility="gone" />
+
+    <!-- Shown when a channel can't be played. -->
+    <FrameLayout
+        android:id="@+id/error"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#FF000000"
+        android:clickable="true"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/error_close"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_gravity="top|left"
+            android:layout_margin="20dp"
+            android:background="@drawable/btn_round"
+            android:src="@drawable/ic_close"
+            android:contentDescription="@string/close"
+            android:focusable="true" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingLeft="32dp"
+            android:paddingRight="32dp">
+
+            <ImageView
+                android:layout_width="76dp"
+                android:layout_height="76dp"
+                android:background="@drawable/error_icon_bg"
+                android:padding="18dp"
+                android:src="@drawable/ic_tv_off"
+                android:importantForAccessibility="no" />
+
+            <TextView
+                android:id="@+id/error_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                android:gravity="center"
+                android:textColor="#FFFFFFFF"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/error_message"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:maxWidth="440dp"
+                android:gravity="center"
+                android:lineSpacingExtra="3dp"
+                android:textColor="#FFB8BBC4"
+                android:textSize="16sp" />
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="28dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/error_retry"
+                    android:layout_width="wrap_content"
+                    android:layout_height="52dp"
+                    android:minWidth="120dp"
+                    android:paddingLeft="30dp"
+                    android:paddingRight="30dp"
+                    android:background="@drawable/btn_primary"
+                    android:stateListAnimator="@null"
+                    android:text="@string/retry"
+                    android:textAllCaps="false"
+                    android:textColor="@color/btn_primary_text"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/error_next"
+                    android:layout_width="wrap_content"
+                    android:layout_height="52dp"
+                    android:layout_marginLeft="16dp"
+                    android:paddingLeft="30dp"
+                    android:paddingRight="30dp"
+                    android:background="@drawable/btn_secondary"
+                    android:stateListAnimator="@null"
+                    android:text="@string/next_channel"
+                    android:textAllCaps="false"
+                    android:textColor="@color/btn_secondary_text"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/error_detail"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="22dp"
+                android:gravity="center"
+                android:textColor="#FF6E717A"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </FrameLayout>
 </FrameLayout>
