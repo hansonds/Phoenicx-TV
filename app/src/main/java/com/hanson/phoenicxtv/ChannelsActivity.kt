@@ -16,6 +16,7 @@ class ChannelsActivity : Activity() {
 
     private var channels: List<Channel> = emptyList()
     private var lastPlayed = 0
+    private var tvLayout = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,7 +36,10 @@ class ChannelsActivity : Activity() {
             (list.parent as View).setPadding(side, (list.parent as View).paddingTop, side, (list.parent as View).paddingBottom)
         }
         val widthDp = dm.widthPixels / dm.density - (if (dm.widthPixels / dm.density < 560) 36 else 80)
-        val columns = (widthDp / 150f).toInt().coerceIn(2, 8)
+        // TV / Fire TV: smaller tiles (70% of the phone size) so more channels fit on screen.
+        tvLayout = dm.widthPixels / dm.density >= 560
+        val tileDp = if (tvLayout) 105f else 150f
+        val columns = (widthDp / tileDp).toInt().coerceIn(2, 12)
         list.layoutManager = GridLayoutManager(this, columns)
         list.adapter = ChannelAdapter()
         list.setItemViewCacheSize(30)
@@ -84,6 +88,15 @@ class ChannelsActivity : Activity() {
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
             val v = LayoutInflater.from(parent.context).inflate(R.layout.item_channel, parent, false)
             val h = Holder(v)
+            if (tvLayout) {
+                // Scale the tile's inside to match the smaller tile.
+                val d = resources.displayMetrics.density
+                val pad = (7 * d).toInt()
+                v.setPadding(pad, pad, pad, pad)
+                (v.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins((4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt())
+                h.name.textSize = 11f
+                (h.name.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = (5 * d).toInt()
+            }
             v.setOnClickListener {
                 val pos = h.bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) play(pos)
