@@ -41,7 +41,7 @@
     <string name="err_server_title">Provider not responding</string>
     <string name="err_server_msg">Your provider\'s server had a problem. Try again in a moment.</string>
     <string name="err_network_title">Can\'t reach the channel</string>
-    <string name="err_network_msg">The connection is too slow or was lost. Check your internet and try again.</string>
+    <string name="err_network_msg">The channel\'s server isn\'t answering. It may be offline, or blocked on your network — try again, or try another network or a VPN.</string>
     <string name="err_codec_title">Format not supported</string>
     <string name="err_codec_msg">This device can\'t play the video format this channel uses.</string>
     <string name="err_format_title">Can\'t play this stream</string>
@@ -57,4 +57,8 @@
     <string name="playlists_remove_msg">This playlist will be removed from the app. You can add it again any time.</string>
     <string name="err_drm_title">Protected channel</string>
     <string name="err_drm_msg">This channel is encrypted by its broadcaster and can\'t be played in this app.</string>
+    <string name="err_notfound_title">Channel server not found</string>
+    <string name="err_notfound_msg">Your internet provider can\'t find this channel\'s server. It may be offline or blocked on your network — try another network or a VPN.</string>
+    <string name="err_refused_title">Channel server refused</string>
+    <string name="err_refused_msg">The channel\'s server is up but refused the connection. It is probably offline right now.</string>
 </resources>

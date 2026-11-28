@@ -69,6 +69,7 @@ class PlayerActivity : Activity() {
     private var lastPosition = -1L
     private var frozenSince = 0L
     private var reconnects = 0
+    private var patient = false            // set by Retry: wait longer for slow servers
 
     private val hideInfo = Runnable { info.visibility = View.GONE }
     private val startChannel = Runnable { play() }
@@ -92,7 +93,7 @@ class PlayerActivity : Activity() {
         index = intent.getIntExtra(EXTRA_INDEX, 0).coerceIn(0, maxOf(0, channels.size - 1))
         if (channels.isEmpty()) { finish(); return }
 
-        retryButton.setOnClickListener { play() }
+        retryButton.setOnClickListener { patient = true; play() }
         findViewById<Button>(R.id.error_next).setOnClickListener { switchChannel(1) }
         findViewById<View>(R.id.error_close).setOnClickListener { finish() }
         // Tap on a phone: show the channel name.
@@ -207,7 +208,7 @@ class PlayerActivity : Activity() {
         lastPosition = -1L
         frozenSince = now()
 
-        val http = OkHttpDataSource.Factory(httpClient)
+        val http = OkHttpDataSource.Factory(if (patient) patientClient else httpClient)
             .setUserAgent(c.userAgent ?: DEFAULT_UA)
         if (c.referer != null) http.setDefaultRequestProperties(mapOf("Referer" to c.referer))
 
@@ -247,7 +248,11 @@ class PlayerActivity : Activity() {
             if (p.playWhenReady && current != null) {
                 when (p.playbackState) {
                     Player.STATE_BUFFERING -> {
-                        val limit = if (hasPlayed) STALL_RECONNECT_MS else FIRST_START_LIMIT_MS
+                        val limit = when {
+                            hasPlayed -> STALL_RECONNECT_MS
+                            patient -> PATIENT_START_LIMIT_MS
+                            else -> FIRST_START_LIMIT_MS
+                        }
                         if (bufferingSince != 0L && t - bufferingSince > limit) {
                             bufferingSince = 0L
                             if (hasPlayed) reconnect() else tryNextOrFail(null)
@@ -320,10 +325,14 @@ class PlayerActivity : Activity() {
     private fun showError(error: PlaybackException?) {
         var code = 0
         var timedOut = error == null
+        var notFound = false
+        var refused = false
         var cause: Throwable? = error?.cause
         while (cause != null) {
             if (cause is HttpDataSource.InvalidResponseCodeException) { code = cause.responseCode; break }
             if (cause is java.net.SocketTimeoutException) timedOut = true
+            if (cause is java.net.UnknownHostException) notFound = true
+            if (cause is java.net.ConnectException) refused = true
             cause = cause.cause
         }
         val e = error?.errorCode ?: 0
@@ -336,6 +345,10 @@ class PlayerActivity : Activity() {
                 R.string.err_offline_title to R.string.err_offline_msg
             code >= 500 ->
                 R.string.err_server_title to R.string.err_server_msg
+            notFound ->
+                R.string.err_notfound_title to R.string.err_notfound_msg
+            refused ->
+                R.string.err_refused_title to R.string.err_refused_msg
             timedOut ||
                 e == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
                 e == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ->
@@ -356,7 +369,10 @@ class PlayerActivity : Activity() {
         // Small technical hint underneath, useful when reporting a problem.
         errorDetail.text = when {
             code != 0 -> channels[index].name + " · HTTP " + code
-            timedOut -> channels[index].name + " · timeout"
+            notFound -> channels[index].name + " · server not found"
+            refused -> channels[index].name + " · connection refused"
+            timedOut -> channels[index].name + " · no response from server" +
+                (if (patient) " (waited 30 s)" else " — press Retry to wait longer")
             error != null -> channels[index].name + " · " +
                 error.errorCodeName.removePrefix("ERROR_CODE_").lowercase().replace('_', ' ')
             else -> channels[index].name
@@ -380,6 +396,7 @@ class PlayerActivity : Activity() {
     private fun switchChannel(delta: Int) {
         if (channels.size < 2) return
         index = (index + delta + channels.size) % channels.size
+        patient = false   // a new channel starts with the normal (quick) limits
         handler.removeCallbacks(startChannel)
         handler.removeCallbacks(reconnectNow)
         current = null
@@ -459,6 +476,7 @@ class PlayerActivity : Activity() {
         private const val STALL_RECONNECT_MS = 6000L    // buffering this long mid-play → reconnect
         private const val FROZEN_RECONNECT_MS = 5000L   // picture not moving this long → reconnect
         private const val FIRST_START_LIMIT_MS = 12000L // channel never started → try next way / fail
+        private const val PATIENT_START_LIMIT_MS = 30000L // same, after pressing Retry
 
         // Browser-like UA: some providers refuse unknown players.
         private const val DEFAULT_UA =
@@ -472,6 +490,14 @@ class PlayerActivity : Activity() {
                 .followRedirects(true)
                 .followSslRedirects(true)
                 .retryOnConnectionFailure(true)
+                .build()
+        }
+
+        /** Same connection pool, longer timeouts — used after pressing Retry on a slow server. */
+        private val patientClient: OkHttpClient by lazy {
+            httpClient.newBuilder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(25, TimeUnit.SECONDS)
                 .build()
         }
     }
