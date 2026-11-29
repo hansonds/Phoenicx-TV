@@ -2,6 +2,10 @@
 
 <h1 align="center">Phoenicx IPTV</h1>
 
+<p align="center">
+  <a href="https://github.com/hansonds/Phoenicx-TV/releases/latest/download/PhoenicxTV.apk"><img src="https://img.shields.io/badge/Download%20APK-GitHub-181717?style=for-the-badge&logo=github&logoColor=white" alt="Download APK from GitHub"></a>
+</p>
+
 A very small IPTV player for **Fire TV**, **Android TV** and Android phones. No ads, no account, no bundled video engines — just your playlist and a player.
 
 ## What it does
