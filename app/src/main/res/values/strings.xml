@@ -70,4 +70,5 @@
     <string name="playlists_builtin_keep">The built-in playlist can\'t be removed.</string>
     <string name="made_by">Made with ❤️ by Hanson</string>
     <string name="no_video">No picture: this channel sends %1$s video, which this device can\'t decode. Sound only.</string>
+    <string name="video_struggling">The picture keeps freezing: this device is struggling to decode this channel\'s video.</string>
 </resources>

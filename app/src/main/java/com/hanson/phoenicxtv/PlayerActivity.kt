@@ -93,6 +93,13 @@ class PlayerActivity : Activity() {
     private var lastPosition = -1L
     private var frozenSince = 0L
     private var reconnects = 0
+    // Data still arriving while "buffering"? (slow network — keep waiting instead of reconnecting)
+    private var lastBuffered = -1L
+    private var bufferProgressAt = 0L
+    // Video frames actually drawn: catches a frozen picture while the sound keeps playing.
+    private var lastRendered = -1
+    private var renderedProgressAt = 0L
+    private var videoFreezeFixes = 0
     private var patient = false            // set by Retry: wait longer for slow servers
 
     private val hideInfo = Runnable { info.visibility = View.GONE }
@@ -180,18 +187,31 @@ class PlayerActivity : Activity() {
             true
         )
         p.setHandleAudioBecomingNoisy(true)
+        // Keep Wi-Fi out of power-saving while a channel plays (some TV boxes slow it down during long playback).
+        p.setWakeMode(C.WAKE_MODE_NETWORK)
         p.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 progress.visibility =
                     if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
                 if (playbackState == Player.STATE_BUFFERING) {
-                    if (bufferingSince == 0L) bufferingSince = now()
+                    if (bufferingSince == 0L) {
+                        bufferingSince = now()
+                        // A new loading pause: start the "is data still arriving?" clock from now.
+                        lastBuffered = -1L
+                        bufferProgressAt = now()
+                    }
                 } else {
                     bufferingSince = 0L
                 }
                 if (playbackState == Player.STATE_READY) {
                     hasPlayed = true
                     reconnects = 0
+                    // Playing again after a pause: restart the frozen-picture clocks, otherwise the time spent
+                    // loading would count as "frozen" and trigger a needless reconnect right after recovering.
+                    lastPosition = -1L
+                    frozenSince = now()
+                    lastRendered = -1
+                    renderedProgressAt = now()
                 }
                 // A live stream should never "end": treat it as a dropped connection.
                 if (playbackState == Player.STATE_ENDED && current != null) scheduleReconnect()
@@ -221,6 +241,8 @@ class PlayerActivity : Activity() {
 
             override fun onRenderedFirstFrame() {
                 shutter.visibility = View.GONE      // the new channel's picture is on screen
+                lastRendered = -1
+                renderedProgressAt = now()
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -305,6 +327,7 @@ class PlayerActivity : Activity() {
         aspect = 0f
         hasPlayed = false
         reconnects = 0
+        videoFreezeFixes = 0
         lastError = null
 
         // Ways to open the channel, in order: as given → forced HLS (playlists without .m3u8) → the other extension.
@@ -334,6 +357,10 @@ class PlayerActivity : Activity() {
         bufferingSince = now()
         lastPosition = -1L
         frozenSince = now()
+        lastBuffered = -1L
+        bufferProgressAt = now()
+        lastRendered = -1
+        renderedProgressAt = now()
 
         val http = OkHttpDataSource.Factory(if (patient) patientClient else httpClient)
             .setUserAgent(c.userAgent ?: DEFAULT_UA)
@@ -398,14 +425,21 @@ class PlayerActivity : Activity() {
             if (p.playWhenReady && current != null) {
                 when (p.playbackState) {
                     Player.STATE_BUFFERING -> {
-                        val limit = when {
-                            hasPlayed -> STALL_RECONNECT_MS
-                            patient -> PATIENT_START_LIMIT_MS
-                            else -> FIRST_START_LIMIT_MS
-                        }
-                        if (bufferingSince != 0L && t - bufferingSince > limit) {
-                            bufferingSince = 0L
-                            if (hasPlayed) reconnect() else tryNextOrFail(null)
+                        if (hasPlayed) {
+                            // Mid-play: reconnect only if NO new data has arrived for a while.
+                            // Slow but moving data (e.g. a weak mobile network) just needs more time.
+                            val buffered = p.bufferedPosition
+                            if (buffered != lastBuffered) { lastBuffered = buffered; bufferProgressAt = t }
+                            if (t - bufferProgressAt > STALL_RECONNECT_MS) {
+                                bufferProgressAt = t
+                                reconnect()
+                            }
+                        } else {
+                            val limit = if (patient) PATIENT_START_LIMIT_MS else FIRST_START_LIMIT_MS
+                            if (bufferingSince != 0L && t - bufferingSince > limit) {
+                                bufferingSince = 0L
+                                tryNextOrFail(null)
+                            }
                         }
                     }
                     Player.STATE_READY -> {
@@ -421,9 +455,38 @@ class PlayerActivity : Activity() {
                         } else if (t - frozenSince > FROZEN_RECONNECT_MS) {
                             frozenSince = t
                             reconnect()
+                            handler.postDelayed(this, 1000)
+                            return
+                        }
+                        // Picture frozen while the sound plays on: the video decoder got stuck.
+                        val counters = if (p.videoFormat != null) p.videoDecoderCounters else null
+                        if (counters != null && p.isPlaying) {
+                            counters.ensureUpdated()
+                            val rendered = counters.renderedOutputBufferCount
+                            if (rendered != lastRendered) {
+                                lastRendered = rendered
+                                renderedProgressAt = t
+                            } else if (t - renderedProgressAt > VIDEO_FROZEN_MS) {
+                                renderedProgressAt = t
+                                if (videoFreezeFixes < MAX_VIDEO_FREEZE_FIXES) {
+                                    videoFreezeFixes++
+                                    reconnect()     // fresh player + fresh decoder
+                                } else if (videoFreezeFixes == MAX_VIDEO_FREEZE_FIXES) {
+                                    videoFreezeFixes++
+                                    // Keeps freezing: the device can't keep up with this channel's video.
+                                    showInfo(channels[index].name + "\n" + getString(R.string.video_struggling), 10000)
+                                }
+                            }
+                        } else {
+                            renderedProgressAt = t    // paused (e.g. a phone call) or no video: nothing to check
                         }
                     }
                 }
+            } else {
+                // Paused (audio focus lost, headphones unplugged…): don't count the pause as a freeze.
+                frozenSince = t
+                renderedProgressAt = t
+                bufferProgressAt = t
             }
             handler.postDelayed(this, 1000)
         }
@@ -873,7 +936,9 @@ class PlayerActivity : Activity() {
         const val EXTRA_URL = "url"
         private const val MAX_RECONNECTS = 12            // ~25 s of reconnecting before showing the error screen
         private const val SWITCH_DELAY_MS = 350L        // wait this long after the last Up/Down press
-        private const val STALL_RECONNECT_MS = 6000L    // buffering this long mid-play → reconnect
+        private const val STALL_RECONNECT_MS = 8000L    // no new data for this long mid-play → reconnect
+        private const val VIDEO_FROZEN_MS = 6000L       // no new video frame for this long → reconnect
+        private const val MAX_VIDEO_FREEZE_FIXES = 3    // per channel; after that just explain
         private const val FROZEN_RECONNECT_MS = 5000L   // picture not moving this long → reconnect
         private const val FIRST_START_LIMIT_MS = 12000L // channel never started → try next way / fail
         private const val PATIENT_START_LIMIT_MS = 30000L // same, after pressing Retry

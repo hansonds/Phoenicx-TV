@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Keeps Wi-Fi awake while a channel plays (no other use). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Runs on TVs (remote only) and on phones/tablets. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
